@@ -4,7 +4,8 @@ Last updated: 2026-11-29
 
 ## Where we are
 
-**Phase 1 (skeleton that boots): ready for you to test.** Code is on branch `phase-1-skeleton` with an open PR. CI is green: the image builds and passes `bootc container lint` on x86_64 and aarch64, and an aarch64 qcow2 test disk (about 4 GB) is waiting as a CI artifact. Nobody has booted it yet. That is your test.
+- **Phase 1 (skeleton that boots): waiting for your UTM test.** PR #1.
+- **Phase 2 (CI): done, PR #2** (stacked on PR #1). CI now boots every build in a real VM and runs smoke tests before anything is published. The first run passed all 9 checks on x86_64, so we know the image boots to the graphical login. The aarch64 image is built the same way but only you can boot-test it (UTM).
 
 ## Done
 
@@ -15,6 +16,8 @@ Last updated: 2026-11-29
 - Containerfile with LinuxHint OS branding in `os-release`, plus `bootc container lint`.
 - CI: native builds for x86_64 and aarch64, multi-arch tag on GHCR, cosign signing, on-demand aarch64 qcow2.
 - cosign keypair generated (`cosign.key` gitignored, `cosign.pub` committed).
+- Boot test gate: amd64 qcow2 booted in QEMU/KVM, checks run over the serial console (`tests/smoke.py`). Publishing waits for it.
+- Registry clean-up job (`ci/prune.py`, weekly): keeps `stable` images for 90 days as rollback targets, removes leftovers. Dry run tested.
 - Test user password generated into gitignored `config.local.toml` and stored as the `TEST_USER_PASSWORD` secret.
 
 ## What you need to do
@@ -31,11 +34,14 @@ Last updated: 2026-11-29
 
 ## Known issues
 
+- **Installer ISO does not build yet.** The ISO builder looks for package repositories named after the OS ID and finds none for `linuxhint-45` (the qcow2 path falls back to Fedora, the ISO path does not). Planned for Phase 5; qcow2 is unaffected.
+- The VM's hostname shows as `fedora`, not `linuxhint`. Cosmetic, to fix with the branding work in Phase 4.
+- The Phase 1 CI logs (public) contain the salted hash of the test VM password, printed by the disk builder. It is a random 14-character password for a throwaway VM, so not practically crackable, and new runs hide it. Say the word if you want those old logs deleted or the password rotated.
+
 - The Fedora logo name is still referenced in `os-release` until our logo exists (Phase 4).
 
 ## Next
 
-- Phase 2: boot the qcow2 headless in CI (QEMU/KVM) and run smoke tests, tag retention (30 days), ISO workflow for both arches.
 - Phase 3: automatic updates, health checks, rollback, signature verification on the installed system.
 
 ## Assets needed from you (for Phase 4, not urgent)
