@@ -1,0 +1,11 @@
+# Secrets and local config
+cosign.key
+config.local.toml
+
+# Build output
+output/
+
+# Disk images
+*.qcow2
+*.iso
+*.raw
