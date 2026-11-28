@@ -84,6 +84,17 @@ jobs:
           printf '[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' \
             | sudo tee /etc/containers/storage.conf
 
+      - name: Stop AppArmor confining the disk builder
+        # Ubuntu 26.04 attaches its "unpriv_bwrap" AppArmor profile to any
+        # /usr/bin/bwrap, including the one osbuild runs inside the builder
+        # container. That strips root's mount/chown rights and the build dies
+        # with "mount: ... permission denied". Unload it on this throwaway VM.
+        run: |
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || sudo aa-teardown
+          fi
+          sudo aa-status 2>/dev/null | grep -i bwrap || echo "no bwrap AppArmor profile loaded"
+
       - name: Pull image
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
