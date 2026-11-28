@@ -94,6 +94,7 @@ jobs:
           mkdir -p output
           sudo podman run --rm --privileged --pull=newer \
             --security-opt label=type:unconfined_t \
+            --security-opt apparmor=unconfined \
             -v "$PWD/config.toml:/config.toml:ro" \
             -v "$PWD/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
@@ -105,6 +106,13 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" output
           rm -f config.toml
           find output -type f -exec ls -lh {} +
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          sudo podman info | head -60 || true
+          sudo aa-status 2>/dev/null | head -40 || true
+          sudo dmesg | grep -iE "apparmor|denied|audit" | tail -40 || true
 
       - name: Collect output
         id: collect
