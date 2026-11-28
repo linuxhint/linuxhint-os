@@ -1,0 +1,8 @@
+# bootc-image-builder config for the qcow2 test image.
+# The test user is NOT defined here. It is appended at build time from
+# config.local.toml (local builds) or the TEST_USER_PASSWORD secret (CI),
+# so no password is ever committed.
+
+[[customizations.filesystem]]
+mountpoint = "/"
+minsize = "20 GiB"
