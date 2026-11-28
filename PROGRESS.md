@@ -1,10 +1,10 @@
 # Progress
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Where we are
 
-**Phase 1 (skeleton that boots): in progress.** Code is on branch `phase-1-skeleton`, CI is building it.
+**Phase 1 (skeleton that boots): ready for you to test.** Code is on branch `phase-1-skeleton` with an open PR. CI is green: the image builds and passes `bootc container lint` on x86_64 and aarch64, and an aarch64 qcow2 test disk (about 4 GB) is waiting as a CI artifact. Nobody has booted it yet. That is your test.
 
 ## Done
 
@@ -26,7 +26,13 @@ Last updated: 2026-11-28
    Until this is done, test images (`dev-*`) are published unsigned and a `stable` build will fail on purpose.
 2. **Back up `cosign.key`** somewhere safe (password manager). If it is lost, already-installed systems cannot verify new images.
 3. **Free some disk space** if you can. 16 GB free is just enough to download and import the test disk; 30 GB would be comfortable.
-4. Test milestone 1 when CI is green: `docs/TESTING.md` sections 1 to 3.
+4. **Test milestone 1:** run `just ci-download`, then follow `docs/TESTING.md` sections 2 and 3. The CI artifact expires 7 days after it was built (rebuild with a commit message containing `[qcow2]`, or `just ci-qcow2` once the PR is merged).
+5. If it boots, merge the PR. Merging will fail the `stable` publish until step 1 is done.
+
+## Known issues
+
+- The disk builder prints `customizations.filesystem: not supported` and seems to ignore the 20 GiB minimum root size in `disk_config/qcow2.toml`, so the test disk may have a small root filesystem (fine for a boot test, tight for installing many apps). To fix in Phase 2.
+- The Fedora logo name is still referenced in `os-release` until our logo exists (Phase 4).
 
 ## Next
 
