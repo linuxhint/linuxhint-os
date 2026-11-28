@@ -1,8 +1,9 @@
 ---
 name: Build image
 
-# Builds the OS image natively on x86_64 and aarch64, publishes both under
-# one multi-arch tag on GHCR, and signs it.
+# Builds the OS image natively on x86_64 and aarch64, boots it in a VM and
+# runs smoke tests, then publishes both arches under one multi-arch tag on
+# GHCR and signs it.
 #   main branch    -> ghcr.io/<owner>/linuxhint-os:stable (+ stable-YYYYMMDD)
 #   phase-* branch -> ghcr.io/<owner>/linuxhint-os:dev-<branch>
 
@@ -98,9 +99,67 @@ jobs:
           podman push "${IMAGE}:build" \
             "${IMAGE}:${{ steps.meta.outputs.stream }}-${{ steps.meta.outputs.sha }}-${{ matrix.arch }}"
 
+  smoke:
+    name: Boot test (QEMU)
+    # Gate: the image must boot to the desktop and pass smoke tests in a real
+    # VM before it gets a public tag. A broken build never reaches users.
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write test disk config
+        id: cfg
+        run: |
+          password="$(openssl rand -hex 12)"
+          echo "::add-mask::${password}"
+          echo "password=${password}" >> "$GITHUB_OUTPUT"
+          cp disk_config/qcow2.toml "${RUNNER_TEMP}/smoke.toml"
+          {
+            echo
+            echo '[[customizations.user]]'
+            echo 'name = "linuxhint"'
+            echo "password = \"${password}\""
+            echo 'groups = ["wheel"]'
+            echo
+            echo '# Serial console so the test can log in without a screen.'
+            echo '[customizations.kernel]'
+            echo 'append = "console=ttyS0,115200 console=tty0"'
+          } >> "${RUNNER_TEMP}/smoke.toml"
+
+      - uses: ./.github/actions/disk
+        with:
+          image: ${{ env.IMAGE }}:${{ needs.build.outputs.stream }}-${{ needs.build.outputs.sha }}-amd64
+          type: qcow2
+          config: ${{ runner.temp }}/smoke.toml
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 ovmf python3-pexpect
+          ls -l /dev/kvm
+
+      - name: Boot and run smoke tests
+        env:
+          SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
+        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2
+
+      - name: Upload console log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-console-log
+          path: smoke-console.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   manifest:
     name: Publish multi-arch tag and sign
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -166,4 +225,24 @@ jobs:
       tag: ${{ needs.manifest.outputs.stream }}
       arch: arm64
       type: qcow2
+    secrets: inherit
+
+  iso:
+    name: Installer ISO
+    needs: manifest
+    # On demand: put [iso] in the commit message. For releases use the
+    # "Build disk image" workflow directly.
+    if: contains(github.event.head_commit.message, '[iso]')
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    uses: ./.github/workflows/build-disk.yml
+    with:
+      tag: ${{ needs.manifest.outputs.stream }}
+      arch: ${{ matrix.arch }}
+      type: anaconda-iso
     secrets: inherit

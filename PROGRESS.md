@@ -31,7 +31,6 @@ Last updated: 2026-11-29
 
 ## Known issues
 
-- The disk builder prints `customizations.filesystem: not supported` and seems to ignore the 20 GiB minimum root size in `disk_config/qcow2.toml`, so the test disk may have a small root filesystem (fine for a boot test, tight for installing many apps). To fix in Phase 2.
 - The Fedora logo name is still referenced in `os-release` until our logo exists (Phase 4).
 
 ## Next

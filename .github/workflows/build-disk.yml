@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag to build from (e.g. stable, dev-phase-1-skeleton)"
+        description: "Image tag to build from (e.g. stable, dev-phase-2-ci)"
         default: stable
         required: true
       arch:
@@ -33,7 +33,6 @@ on:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/linuxhint-os
-  BIB_IMAGE: quay.io/centos-bootc/bootc-image-builder:latest
 
 jobs:
   disk:
@@ -45,13 +44,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache || true
-          sudo docker system prune -af || true
-          df -h /
-
       - name: Write builder config
         env:
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
@@ -61,73 +53,29 @@ jobs:
               echo "::error::TEST_USER_PASSWORD secret is not set (needed for the qcow2 test user)"
               exit 1
             fi
-            cp disk_config/qcow2.toml config.toml
+            cp disk_config/qcow2.toml "${RUNNER_TEMP}/config.toml"
             {
               echo
               echo '[[customizations.user]]'
               echo 'name = "linuxhint"'
               echo "password = \"${TEST_USER_PASSWORD}\""
               echo 'groups = ["wheel"]'
-            } >> config.toml
+            } >> "${RUNNER_TEMP}/config.toml"
           else
-            cp disk_config/iso.toml config.toml
+            cp disk_config/iso.toml "${RUNNER_TEMP}/config.toml"
           fi
 
-      - name: Reset podman storage
-        # GitHub runners ship a podman storage setup the disk builder cannot
-        # mount ("mount: /run/osbuild/containers/storage: permission denied").
-        # Same workaround as the official bootc-image-builder action:
-        # https://github.com/osbuild/bootc-image-builder/issues/446
-        run: |
-          sudo rm -rf /var/lib/containers/storage
-          sudo mkdir -p /etc/containers
-          printf '[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' \
-            | sudo tee /etc/containers/storage.conf
-
-      - name: Stop AppArmor confining the disk builder
-        # Ubuntu 26.04 attaches its "unpriv_bwrap" AppArmor profile to any
-        # /usr/bin/bwrap, including the one osbuild runs inside the builder
-        # container. That strips root's mount/chown rights and the build dies
-        # with "mount: ... permission denied". Unload it on this throwaway VM.
-        run: |
-          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
-            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || sudo aa-teardown
-          fi
-          sudo aa-status 2>/dev/null | grep -i bwrap || echo "no bwrap AppArmor profile loaded"
-
-      - name: Pull image
-        run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman pull "${IMAGE}:${{ inputs.tag }}"
-
-      - name: Build disk image
-        run: |
-          mkdir -p output
-          sudo podman run --rm --privileged --pull=newer \
-            --security-opt label=type:unconfined_t \
-            --security-opt apparmor=unconfined \
-            -v "$PWD/config.toml:/config.toml:ro" \
-            -v "$PWD/output:/output" \
-            -v /var/lib/containers/storage:/var/lib/containers/storage \
-            "${BIB_IMAGE}" \
-            --type "${{ inputs.type }}" \
-            --rootfs btrfs \
-            --use-librepo=True \
-            "${IMAGE}:${{ inputs.tag }}"
-          sudo chown -R "$(id -u):$(id -g)" output
-          rm -f config.toml
-          find output -type f -exec ls -lh {} +
-
-      - name: Diagnostics on failure
-        if: failure()
-        run: |
-          sudo podman info | head -60 || true
-          sudo aa-status 2>/dev/null | head -40 || true
-          sudo dmesg | grep -iE "apparmor|denied|audit" | tail -40 || true
+      - uses: ./.github/actions/disk
+        with:
+          image: ${{ env.IMAGE }}:${{ inputs.tag }}
+          type: ${{ inputs.type }}
+          config: ${{ runner.temp }}/config.toml
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Collect output
         id: collect
         run: |
+          rm -f "${RUNNER_TEMP}/config.toml"
           name="linuxhint-os-${{ inputs.tag }}-${{ inputs.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
           mkdir dist
           if [ "${{ inputs.type }}" = "qcow2" ]; then
