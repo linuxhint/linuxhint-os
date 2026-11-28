@@ -73,6 +73,17 @@ jobs:
             cp disk_config/iso.toml config.toml
           fi
 
+      - name: Reset podman storage
+        # GitHub runners ship a podman storage setup the disk builder cannot
+        # mount ("mount: /run/osbuild/containers/storage: permission denied").
+        # Same workaround as the official bootc-image-builder action:
+        # https://github.com/osbuild/bootc-image-builder/issues/446
+        run: |
+          sudo rm -rf /var/lib/containers/storage
+          sudo mkdir -p /etc/containers
+          printf '[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' \
+            | sudo tee /etc/containers/storage.conf
+
       - name: Pull image
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
