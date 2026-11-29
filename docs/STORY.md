@@ -45,3 +45,14 @@
   sudo systemctl reboot
   ```
   CI log: login prompt #2, #3, #4 (three failed attempts), then #5 stays up on the original image, with `lh-broken` listed as the rollback entry. Worked on the first run.
+
+## Phase 4 and 5
+
+- Screenshots from CI: the boot test logs the test user in, then drives the VM's keyboard and takes pictures through the QEMU monitor (`screendump`, `send-key`). That is how the desktop was reviewed without a screen attached.
+- Real bugs only a real boot found:
+  - `lh doctor` said the disk was 0% free. On an image-based system `/` is a read-only image; the real disk is at `/sysroot`.
+  - The Flathub setup service raced the network on one boot out of two.
+  - Removing Fedora's welcome package silently deleted our greeting file, because that package owned the same path.
+  - Signature enforcement: the update source lives on a read-only mount, and bootc only enforces when the policy default is "reject".
+- The ISO builder refused `linuxhint-45`. Root cause in the builder's source: since v89 the ISO path looks up package repositories only by exact OS ID. Fix: two `--force-repo` flags.
+- Glowing logo at boot: Plymouth `script` theme, two sprites (halo and lit bulb) whose opacity breathes over five seconds. Needs the initramfs rebuilt in the image, the riskiest single step in the build.

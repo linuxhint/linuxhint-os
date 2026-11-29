@@ -68,10 +68,47 @@ sudo systemctl reboot
 
 Expected: the VM restarts by itself three more times, then stays up. Log in and run `sudo bootc status`. "Booted" is the original image and `localhost/lh-broken` is listed under "rollback". The copy needs about 10 GB free inside the VM.
 
-## 5. The "non-Linux friend" test (Phase 4)
+## 5. Desktop checklist (Phase 4)
 
-To be written with the welcome flow: connect to Wi-Fi, install Spotify or VS Code, open a PDF, take a screenshot, copy a file from a USB drive, change the wallpaper, update the system. Anything they get stuck on is a bug.
+- [ ] Start-up shows the LinuxHint logo with the glowing bulb, not text
+- [ ] First boot offers to create your account
+- [ ] Welcome opens once: greeting, Choose your layout, What will you use this computer for, Coming from Windows, Updates and safety
+- [ ] Choosing "Mac-style" moves the bar to the top and shows a dock; "Windows-style" puts it back
+- [ ] Start menu opens with the Windows key; Files, App Store, Settings and Terminal are named in plain words
+- [ ] App Store installs an app (try Spotify)
+- [ ] A PDF opens in Document Viewer, a photo in Image Viewer, a .docx in LibreOffice
+- [ ] Print Screen takes a screenshot; Windows+E opens Files; Ctrl+Shift+Esc opens Task Manager
+- [ ] Updates app shows the version and "Your computer is up to date"
+- [ ] In Terminal: `lh status`, `lh doctor`, `lh install vlc`, `lh box ubuntu`
+- [ ] A printer is found in Settings > Printers (real hardware)
 
-## 6. x86_64 ISO to USB for the AMD PC (Phase 5)
+## 6. The "non-Linux friend" test
 
-To be written when the ISO workflow is tested.
+Sit someone who has never used Linux in front of it. Say only what is in quotes. Do not help. Write down every place they hesitate for more than a few seconds: each one is a bug to report.
+
+1. "Connect to the Wi-Fi."
+2. "Install Spotify." (or VS Code)
+3. "Open this PDF." (put one on a USB stick first)
+4. "Take a screenshot and find the picture."
+5. "Copy a file from the USB stick to Documents."
+6. "Change the wallpaper."
+7. "Check that the computer is up to date."
+8. "Make the desktop look like a Mac." (they should find Welcome or Settings)
+
+## 7. Install from the ISO on a PC (x86_64)
+
+1. Get the ISO: on GitHub open the repo, Actions, "Build disk image", Run workflow with tag `stable` (or a `dev-...` tag), arch `amd64`, type `anaconda-iso`. Download the artifact when it finishes (about 5 GB) and unzip it.
+2. Write it to a USB stick of 8 GB or more. On the Mac: `diskutil list` to find the stick (for example `/dev/disk4`), then
+   ```sh
+   diskutil unmountDisk /dev/disk4
+   sudo dd if=linuxhint-os-stable-x86_64.iso of=/dev/rdisk4 bs=4m status=progress
+   ```
+   Triple-check the disk number: `dd` erases whatever it points at. balenaEtcher does the same with a window if you prefer.
+3. Boot the PC from the stick (usually F12, F10 or Esc at power-on), pick the install entry, choose language, disk and time zone, create your user.
+4. After the first restart: `sudo bootc status` should show `ghcr.io/linuxhint/linuxhint-os:stable`, and `lh doctor` should be all PASS.
+
+The installer erases the disk you choose. Use a spare PC or a spare disk.
+
+## 8. In UTM, the ISO works too
+
+Create the VM as in section 2 but pick the aarch64 ISO as the boot image and keep the default empty disk (40 GB or more).

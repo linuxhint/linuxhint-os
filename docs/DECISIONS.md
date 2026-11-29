@@ -93,3 +93,18 @@ Short log of choices made and why. Newest at the bottom.
   - A few printers and scanners only have a closed Windows driver from the maker (some Canon and cheap "GDI" models). Nothing open can drive those; the migration survey must flag them before the switch.
   - Very old NVIDIA graphics cards only get the basic open driver.
 - Package names above are from memory and must be checked against Fedora 45 when the work starts.
+
+## 2026-11-29: Phase 4 choices
+
+- **`lh` is one Bash script** with a stub-based test suite. No build toolchain, easy to audit, runs on both architectures.
+- **Welcome uses Plasma's own Welcome app** with our greeting and four pages, started once per user with only those pages. No separate GUI toolkit in the image.
+- **The Updates app is a small dialog tool** (kdialog). The Qt QML runtime that a richer app would need is only in a development package that pulls in about 440 MB.
+- **Layouts are global themes**: `org.linuxhint.desktop`, `.dark`, `.mac`, `.macdark`. One command or one click switches.
+- **App names are plain**: Files, App Store, Settings, Terminal, Text Editor, Document Viewer, Image Viewer, Task Manager.
+- **LibreOffice and the viewers are in the image** (not Flatpaks) so a fresh install is useful offline.
+- **Flathub is the only app source.** Preconfigured through `/etc/flatpak/remotes.d` plus a boot service that removes the filter and switches Fedora's Flatpak remotes off.
+- **Codecs:** Fedora's builds play open formats, MP3 and AAC, but not H.264/H.265. We do not ship Cisco's OpenH264 in the image or add RPM Fusion: both raise distribution questions for a commercial product. VLC from Flathub carries its own codecs. Needs the founder's decision before v1.0.
+- **Initramfs is rebuilt in the image** (same dracut call Universal Blue uses) so the boot splash and our system identity are present from the first moment. The build compares the module list with the stock initramfs and fails if anything is missing.
+- **Boot splash:** our own Plymouth theme, the logo on a dark background with the bulb softly glowing. Same animation between login and desktop.
+- **Installer ISO:** `anaconda-iso` with Fedora's repositories passed by `--force-repo`. The builder no longer falls back to Fedora's repositories for a renamed system.
+- **Old hardware:** classic printer and scanner drivers are in the image (see `build_files/40-hardware.sh`).

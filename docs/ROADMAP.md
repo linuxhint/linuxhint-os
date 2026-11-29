@@ -1,20 +1,27 @@
 # Roadmap
 
-## v0.1 (in progress)
+## v0.1 (now)
 
-1. Skeleton that boots (Phase 1)
-2. CI smoke test in QEMU, tag retention (Phase 2)
-3. Auto updates, health checks, automatic rollback, signature verification (Phase 3)
-4. `lh` CLI, Flathub / Homebrew / Distrobox, welcome flow, branding, terminal tweaks (Phase 4)
-5. Installer ISOs for both arches, release notes (Phase 5)
+Unbreakable base, familiar desktop, welcome flow, Updates app, `lh`, old-hardware drivers, installer ISOs. See `PROGRESS.md`.
 
-## Later ideas
+## v0.2: moving in from Windows
 
-- Smaller updates: rechunk the image (chunkah or `rpm-ostree compose build-chunked-oci`) and push with zstd:chunked
-- Media codecs and hardware extras that Universal Blue images include by default
-- CI for pull requests from forks (today CI runs on pushes to `main` and `phase-*` only)
-- NVIDIA variant, gaming tweaks
-- Server edition
+- Guided Windows-program installer on top of Bottles (double-click an `.exe`, tested app profiles, honest "this one needs real Windows" messages). x86_64 only.
+- Migration helper: copy documents, pictures and browser bookmarks from a Windows disk or backup
+- Hardware survey tool to run on the old Windows PC before switching (flags printers and devices that will not work)
+- `docs/HARDWARE.md`: a list of printers, scanners and PCs that were really tested
+- Own colour schemes so highlights are LinuxHint orange from the first login
+- Branded first-boot account wizard
+- A richer Updates app
+- Translations
+
+## Later
+
+- Fleet management for offices: one dashboard for updates, apps and settings on many PCs
+- Office server edition on a long-life base (CentOS Stream or AlmaLinux with the same bootc tooling): files, logins, backups
+- Smaller updates (rechunked images, zstd:chunked)
+- NVIDIA variant, gaming extras
 - Real `lh lab` content
-- Debian edition once bootc on Debian is production ready (keep `lh` and branding distro-neutral)
-- Keyless (OIDC) cosign signing alongside the key
+- aarch64 boot test in CI, tests for pull requests from forks
+- Keyless signing alongside the key
+- Debian or Ubuntu edition once bootc is production ready there
