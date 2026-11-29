@@ -12,9 +12,22 @@ install -D -m 0644 "${CTX}/cosign.pub" /usr/share/pki/containers/linuxhint-os.pu
 python3 - <<'PY'
 import json
 
+import os
+
+# Fedora ships its default policy in /usr/share/containers; a file in
+# /etc/containers overrides it. Start from whichever exists.
 path = "/etc/containers/policy.json"
-with open(path) as handle:
-    policy = json.load(handle)
+source = next(
+    (p for p in (path, "/usr/share/containers/policy.json") if os.path.exists(p)),
+    None,
+)
+if source:
+    with open(source) as handle:
+        policy = json.load(handle)
+else:
+    policy = {"default": [{"type": "insecureAcceptAnything"}]}
+print(f"Base policy: {source or 'none found, starting from accept-all default'}")
+os.makedirs(os.path.dirname(path), exist_ok=True)
 
 docker = policy.setdefault("transports", {}).setdefault("docker", {})
 docker["ghcr.io/linuxhint/linuxhint-os"] = [

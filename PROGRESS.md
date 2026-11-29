@@ -27,11 +27,7 @@ Last updated: 2026-11-29
 
 ## What you need to do
 
-1. **Add the signing key secret**. Run this in a terminal in the repo folder:
-   ```sh
-   gh secret set SIGNING_SECRET --repo linuxhint/linuxhint-os < cosign.key
-   ```
-   Until this is done, test images (`dev-*`) are published unsigned and a `stable` build will fail on purpose.
+1. ~~Add the signing key secret~~ Done 2026-11-29.
 2. **Back up `cosign.key`** somewhere safe (password manager). If it is lost, already-installed systems cannot verify new images.
 3. **Free some disk space** if you can. 16 GB free is just enough to download and import the test disk; 30 GB would be comfortable.
 4. **Test milestone 1:** run `just ci-download`, then follow `docs/TESTING.md` sections 2 and 3. The CI artifact expires 7 days after it was built (rebuild with a commit message containing `[qcow2]`, or `just ci-qcow2` once the PR is merged).
