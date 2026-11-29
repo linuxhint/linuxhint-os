@@ -93,12 +93,12 @@ jobs:
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && ls -lh)
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
-      - name: Boot the ISO and photograph it
+      - name: Install from the ISO and start the installed system
         if: matrix.arch == 'amd64'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf python3-pexpect
-          sudo ISO_SHOTS=6 python3 tests/iso_boot.py dist/*.iso live-screenshots --walk
+          sudo ISO_SHOTS=5 python3 tests/iso_boot.py dist/*.iso live-screenshots --install
           sudo chown -R "$(id -u):$(id -g)" live-screenshots
 
       - uses: actions/upload-artifact@v7

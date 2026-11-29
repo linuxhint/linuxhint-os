@@ -27,9 +27,11 @@
         background-size: contain !important;
         background-position: center !important;
         background-repeat: no-repeat !important;
-        width: 3.4rem !important;
-        min-width: 3.4rem;
-        height: 2.6rem !important;
+        /* The installer greys logos out by default; ours keeps its colours. */
+        filter: unset !important;
+        width: 3.9rem !important;
+        min-width: 3.9rem;
+        height: 2.9rem !important;
         flex-shrink: 0;
     }
 }
