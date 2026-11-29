@@ -7,6 +7,11 @@ Before=bootc-fetch-apply-updates.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# The update source is recorded under /sysroot, which is read-only while the
+# system runs. Make it writable for this service only (private mount
+# namespace), the same way bootc does for its own operations.
+PrivateMounts=yes
+ExecStartPre=/usr/bin/mount -o remount,rw /sysroot
 ExecStart=/usr/libexec/linuxhint/enforce-signatures
 
 [Install]

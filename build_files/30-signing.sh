@@ -29,8 +29,23 @@ else:
 print(f"Base policy: {source or 'none found, starting from accept-all default'}")
 os.makedirs(os.path.dirname(path), exist_ok=True)
 
-docker = policy.setdefault("transports", {}).setdefault("docker", {})
-docker["ghcr.io/linuxhint/linuxhint-os"] = [
+transports = policy.setdefault("transports", {})
+
+# bootc only enforces signatures when the policy's default is "reject", so
+# the default becomes reject and every transport gets an explicit
+# "accept anything" rule. The effect for podman, Distrobox and friends is
+# unchanged: they can still pull from any registry.
+accept = [{"type": "insecureAcceptAnything"}]
+policy["default"] = [{"type": "reject"}]
+for name in (
+    "docker", "docker-daemon", "docker-archive", "containers-storage",
+    "oci", "oci-archive", "dir", "tarball", "sif", "atomic",
+):
+    transports.setdefault(name, {}).setdefault("", accept)
+
+# The one exception: our own OS image must carry a valid signature made
+# with the LinuxHint OS key.
+transports["docker"]["ghcr.io/linuxhint/linuxhint-os"] = [
     {
         "type": "sigstoreSigned",
         "keyPath": "/usr/share/pki/containers/linuxhint-os.pub",
