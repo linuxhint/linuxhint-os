@@ -32,3 +32,16 @@
 - Renaming the OS had a price: the ISO builder refused with `requested repository not found: for distribution "linuxhint-45"`. The qcow2 builder respects `ID_LIKE=fedora`; the ISO builder wants repos for our exact ID. Parked for Phase 5.
 - Gotcha: the disk builder prints its whole manifest to the log, including the test user's password hash. Public repo, public logs. Now filtered with `sed`.
 - Registry clean-up is not just "delete old tags": a multi-arch tag is a list pointing at per-arch images. Delete a per-arch image that an old `stable-DATE` list still points to and that rollback target is broken. `ci/prune.py` walks the lists first.
+
+## Phase 3
+
+- "Unbreakable" in three small pieces: a one-line systemd drop-in so updates never restart the computer, the `greenboot` package, and one health-check script (is the login screen up?).
+- Did not ship greenboot's stock checks: one fails the boot if DNS does not resolve. Laptop, no Wi-Fi, fresh update: rollback for no reason.
+- The test worth filming: break the OS on purpose and watch it heal. Inside the VM, build "the same OS plus a health check that always exits 1", switch to it, reboot.
+  ```sh
+  sudo bootc image copy-to-storage
+  sudo podman build -t localhost/lh-broken -f Containerfile.broken .
+  sudo bootc switch --transport containers-storage localhost/lh-broken
+  sudo systemctl reboot
+  ```
+  CI log: login prompt #2, #3, #4 (three failed attempts), then #5 stays up on the original image, with `lh-broken` listed as the rollback entry. Worked on the first run.

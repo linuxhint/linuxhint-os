@@ -65,3 +65,17 @@ Short log of choices made and why. Newest at the bottom.
 ## 2026-11-29: Installer ISO deferred to Phase 5
 
 - `anaconda-iso` fails with `requested repository not found: for distribution "linuxhint-45"`. Options to evaluate in Phase 5: give the builder a repository definition for our ID, try the `bootc-installer` ISO type, or build the ISO from an image variant that keeps `ID=fedora`.
+
+## 2026-11-29: Updates and rollback
+
+- **Updates:** bootc's own timer (`bootc-fetch-apply-updates.timer`), with a drop-in that runs `bootc upgrade` without `--apply`. Upstream's default restarts the machine after downloading, which is fine for servers and unacceptable on a desktop. The update is staged and used at the next restart.
+- **Health checks:** greenboot 0.16 (the Rust version made for bootc). On the restart after an update it gives the new version three boot attempts. If the required checks fail each time, the bootloader goes back to the previous version.
+- **We do not ship greenboot's default checks.** One of them fails the boot when DNS is unreachable. A laptop with no Wi-Fi would roll back a perfectly good update. Our required check is local only: the login screen service must come up and stay up. Network is a "wanted" check, which is logged but never causes a rollback.
+- **Signature checking is not enforced yet.** It needs signed images, which needs the `SIGNING_SECRET` secret. Enforcing it before that would stop test systems from updating.
+
+## 2026-11-29: Target user changed to people and small organisations leaving Windows
+
+- Talha's decision. The business idea is paid migrations plus a per-PC monthly fee, with the OS free. The original brief's audience (DevOps learners) becomes secondary.
+- Technical base is unchanged: Fedora Kinoite, KDE, bootc. "Unbreakable" and "familiar" matter even more for office users.
+- Phase 4 priorities shift toward the Windows-style layout, default office apps, the welcome flow and a guided Windows-app installer built on Wine/Bottles, with `lh` as an extra.
+- Windows apps are x86 programs, so that feature has to be tested on the x86_64 AMD PC, not the Apple Silicon Mac.
