@@ -1,0 +1,19 @@
+# bootc-image-builder config for the installer ISO (Phase 5).
+# The installer asks the user to create their own account, so no user here.
+
+[customizations.installer.kickstart]
+contents = """
+%post
+# Make the installed system follow the published image for updates.
+bootc switch --mutate-in-place --transport registry ghcr.io/linuxhint/linuxhint-os:stable
+%end
+"""
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Network",
+  "org.fedoraproject.Anaconda.Modules.Timezone",
+  "org.fedoraproject.Anaconda.Modules.Localization",
+]

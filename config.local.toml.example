@@ -1,0 +1,7 @@
+# Copy to config.local.toml (gitignored) for local `just qcow2` builds.
+# This block is appended to disk_config/qcow2.toml at build time.
+
+[[customizations.user]]
+name = "linuxhint"
+password = "change-me"
+groups = ["wheel"]
