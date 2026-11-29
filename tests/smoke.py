@@ -43,7 +43,7 @@ CHECKS = [
     ("Home is writable", "touch ~/lh-smoke-test && rm ~/lh-smoke-test"),
     ("Flatpak works", "flatpak remotes >/dev/null"),
     ("Flathub is the app source", "timeout 180 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done' || { flatpak remotes --show-disabled; sudo journalctl -u linuxhint-flatpak-setup.service --no-pager -o cat | tail -n 20; false; }"),
-    ("App search works", "timeout 240 bash -c 'until flatpak search firefox 2>/dev/null | grep -qi firefox; do sleep 10; done'"),
+    ("App search works", "sudo flatpak update --appstream -y >/dev/null 2>&1; timeout 240 bash -c 'until sudo flatpak search firefox 2>/dev/null | grep -qi firefox; do sleep 10; done'"),
     ("Printing service is available", "systemctl is-active -q cups.socket"),
     ("Printer and scanner drivers are installed", "rpm -q gutenprint hplip foomatic-db-ppds splix printer-driver-brlaser sane-airscan ipp-usb >/dev/null"),
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
@@ -157,12 +157,20 @@ def take_screenshots(vm, directory):
     print(f"{'PASS' if rc == 0 else 'WARN'}  desktop session started for screenshots", flush=True)
     shot("02-first-login.png", 50)
 
-    # Talk to the desktop session from the serial shell (same user).
-    run(vm, "export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
-            " WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland")
+    # Start things inside the desktop session through the user's systemd
+    # manager, which already has the session's display and bus settings.
+    def in_session(command, wait=False):
+        mode = "--wait --pipe" if wait else "--collect"
+        return run(vm, f"systemd-run --user --quiet {mode} {command} 2>&1", timeout=180)
 
-    for number, key in enumerate(("right", "right", "right", "right"), start=1):
-        press("alt", key)
+    def step(name, command):
+        rc, output = in_session(command, wait=True)
+        print(f"{'PASS' if rc == 0 else 'WARN'}  {name}", flush=True)
+        if rc != 0:
+            print(re.sub(r"(?m)^", "      ", output.strip()[-600:]), flush=True)
+
+    for number in range(1, 5):
+        press("alt", "right")
         shot(f"03-welcome-page-{number}.png", 4)
 
     run(vm, "pkill -x plasma-welcome; true")
@@ -172,22 +180,25 @@ def take_screenshots(vm, directory):
     shot("05-start-menu.png", 6)
     press("esc")
 
-    run(vm, "(setsid /usr/libexec/linuxhint/updates-app >/dev/null 2>&1 &) ; true")
-    shot("06-updates.png", 12)
+    in_session("/usr/libexec/linuxhint/updates-app")
+    shot("06-updates.png", 15)
     run(vm, "pkill -x kdialog; true")
 
-    run(vm, "(setsid dolphin >/dev/null 2>&1 &) ; true")
+    in_session("dolphin")
     shot("07-files.png", 12)
     run(vm, "pkill -x dolphin; true")
 
-    rc, output = run(vm, "/usr/libexec/linuxhint/welcome-layout layout mac", timeout=120)
-    print(f"{'PASS' if rc == 0 else 'WARN'}  switch to the Mac-style layout {output.strip()[-200:] if rc else ''}", flush=True)
-    shot("08-mac-layout.png", 20)
-    rc, output = run(vm, "/usr/libexec/linuxhint/welcome-layout colours dark", timeout=120)
-    print(f"{'PASS' if rc == 0 else 'WARN'}  switch to dark colours {output.strip()[-200:] if rc else ''}", flush=True)
-    shot("09-mac-dark.png", 20)
-    run(vm, "/usr/libexec/linuxhint/welcome-layout colours light; /usr/libexec/linuxhint/welcome-layout layout windows", timeout=180)
-    shot("10-back-to-default.png", 20)
+    in_session("plasma-discover")
+    shot("08-app-store.png", 40)
+    run(vm, "pkill -x plasma-discover; true")
+
+    step("switch to the Mac-style layout", "/usr/libexec/linuxhint/welcome-layout layout mac")
+    shot("09-mac-layout.png", 20)
+    step("switch to dark colours", "/usr/libexec/linuxhint/welcome-layout colours dark")
+    shot("10-mac-dark.png", 20)
+    step("switch back to light colours", "/usr/libexec/linuxhint/welcome-layout colours light")
+    step("switch back to the Windows-style layout", "/usr/libexec/linuxhint/welcome-layout layout windows")
+    shot("11-back-to-default.png", 20)
 
     _, output = run(vm, "free -m | sed -n 2p; uptime")
     print(f"  memory and load with desktop running: {output.strip()}", flush=True)

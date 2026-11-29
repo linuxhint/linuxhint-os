@@ -151,4 +151,14 @@ done < <(grep -h -o '/usr/libexec/linuxhint/[a-z-]*' \
     /usr/share/plasma/systemsettings/externalmodules/org.linuxhint.updates.desktop \
     "${PAGES}"/*.qml | sort -u)
 
+# Fedora's welcome package used to own the greeting file, so removing that
+# package (60-desktop.sh) deletes our copy with it. Put ours back and make
+# sure it is the one in the image.
+INTRO=/usr/share/plasma/plasma-welcome/intro-customization.desktop
+install -D -m 0644 "${CTX}/system_files${INTRO}" "${INTRO}"
+if ! grep -q 'LinuxHint OS' "${INTRO}"; then
+    echo "70-welcome: ${INTRO} is not ours" >&2
+    exit 1
+fi
+
 echo "70-welcome: Welcome pages, Updates app and update message are set up."
