@@ -12,13 +12,20 @@
 }
 
 .anaconda {
-    --brand-default-light: #FFA347;
-    --brand-default: #FA7100;
-    --brand-default-dark: #C95A00;
+    /* Title bar: the dark of our boot screen, so the logo stands out. */
+    --brand-default-light: #232830;
+    --brand-default: #14171C;
+    --brand-default-dark: #0B0D10;
+    /* Buttons, links and step numbers: LinuxHint orange. */
     --pf-t--global--color--brand--default: #D85F00;
     --pf-t--global--color--brand--hover: #B84F00;
     --pf-t--global--color--brand--clicked: #B84F00;
+    --pf-t--global--text--color--link--default: #C25500;
+    --pf-t--global--text--color--link--hover: #9E4500;
     .logo {
         background-image: url("logo.png");
+        background-position: left center;
+        width: 5.6rem;
+        height: 2.6rem;
     }
 }

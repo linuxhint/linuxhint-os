@@ -98,7 +98,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf python3-pexpect
-          sudo python3 tests/iso_boot.py dist/*.iso live-screenshots
+          sudo ISO_SHOTS=6 python3 tests/iso_boot.py dist/*.iso live-screenshots --walk
           sudo chown -R "$(id -u):$(id -g)" live-screenshots
 
       - uses: actions/upload-artifact@v7

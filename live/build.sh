@@ -124,7 +124,11 @@ sed -i 's/ANACONDA_PRODUCTVERSION=.*/ANACONDA_PRODUCTVERSION=""/' /usr/bin/livei
 branding=/usr/share/cockpit/branding/fedora
 mkdir -p "${branding}"
 cp "${here}/branding.css" "${branding}/branding.css"
-magick "${BRAND}/linuxhint-logo-full.png" -resize 450x160 "${branding}/logo.png"
+magick "${BRAND}/linuxhint-logo-full-white.png" -trim +repage -resize 450x160 "${branding}/logo.png"
+# For the build log: the stylesheets ours builds on.
+head -n 60 /usr/share/cockpit/branding/*/*.css /usr/share/anaconda/webui-branding/*.css 2>/dev/null || true
+rpm -qf /usr/share/cockpit/branding/fedora 2>/dev/null || true
+find /usr/share/cockpit/branding /usr/share/cockpit/anaconda-webui -maxdepth 2 -name "*.css" 2>/dev/null
 if [[ -d /usr/share/cockpit/branding/default ]]; then
     mkdir -p /usr/share/cockpit/branding/linuxhint
     cp "${branding}/branding.css" "${branding}/logo.png" /usr/share/cockpit/branding/linuxhint/

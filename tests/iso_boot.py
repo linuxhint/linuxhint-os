@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("SMOKE_PASSWORD", "unused")  # smoke.py wants one; nothing logs in here
 import smoke  # noqa: E402  (firmware lookup and monitor helpers)
 
-SHOTS = 16          # one every 30 seconds: 8 minutes
+SHOTS = int(os.environ.get("ISO_SHOTS", "16"))   # one every 30 seconds
 INTERVAL = 30
 
 
@@ -32,6 +32,34 @@ def is_blank(path):
     with open(path, "rb") as image:
         data = image.read()
     return len(data) < 20000 and len(zlib.compress(data)) < 12000
+
+
+WIDTH, HEIGHT = 1280, 800
+
+
+def click(x, y):
+    """Click the left mouse button at a point of the 1280x800 screen."""
+    def event(kind, **data):
+        return {"type": kind, "data": data}
+    return smoke.qmp(
+        {"execute": "input-send-event", "arguments": {"events": [
+            event("abs", axis="x", value=int(x * 32767 / WIDTH)),
+            event("abs", axis="y", value=int(y * 32767 / HEIGHT)),
+        ]}},
+        {"execute": "input-send-event", "arguments": {"events": [
+            event("btn", button="left", down=True)]}},
+        {"execute": "input-send-event", "arguments": {"events": [
+            event("btn", button="left", down=False)]}},
+    )
+
+
+# After the plain screenshots: a walk through the installer. Each step is
+# (name, x, y, seconds to wait afterwards). A screenshot follows each step.
+WALK = [
+    ("welcome-next", 407, 757, 12),
+    ("method-next", 407, 757, 12),
+    ("storage-next", 407, 757, 12),
+]
 
 
 def main():
@@ -60,6 +88,8 @@ def main():
         "-device", "scsi-cd,drive=cd,bootindex=0",
         "-nic", "user,model=virtio-net-pci",
         "-device", "virtio-vga",
+        "-device", "qemu-xhci",
+        "-device", "usb-tablet",
         "-display", "none",
         "-monitor", "none",
         "-serial", "null",
@@ -83,6 +113,11 @@ def main():
                 last = None
         if last and is_blank(last):
             failed.append("the screen is still blank after the wait")
+        if "--walk" in sys.argv and not failed:
+            for number, (name, x, y, wait) in enumerate(WALK, 1):
+                click(x, y)
+                time.sleep(wait)
+                smoke.screenshot(os.path.join(outdir, f"walk-{number:02d}-{name}.png"))
     finally:
         if vm.poll() is None:
             vm.kill()
