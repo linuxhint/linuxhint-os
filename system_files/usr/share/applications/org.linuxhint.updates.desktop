@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Updates
+GenericName=System Updates
+Comment=See your version, check for updates or restore the previous version
+Exec=/usr/libexec/linuxhint/updates-app
+Icon=system-software-update
+Terminal=false
+Categories=Qt;KDE;System;
+Keywords=update;updates;upgrade;version;restart;restore;previous;rollback;undo;
+StartupNotify=false

@@ -1,0 +1,45 @@
+#!/usr/bin/bash
+# Show the Welcome app the first time someone logs in, with only the pages
+# that matter on LinuxHint OS: the greeting, getting online (when needed)
+# and our own pages.
+#
+#   welcome-first-run          show it once per person (run at login)
+#   welcome-first-run --show   show it now (the "Welcome" entry in the start menu)
+#
+# Plasma's own first-login launcher is switched off for the image in
+# /etc/xdg/plasma-welcomerc (see build_files/70-welcome.sh), because it would
+# show several pages about things our users do not need on day one.
+set -euo pipefail
+
+PAGES_DIR="${LINUXHINT_WELCOME_PAGES_DIR:-/usr/share/plasma/plasma-welcome/extra-pages}"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/linuxhint"
+MARKER="${STATE_DIR}/welcome-shown"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [[ "${1:-}" != "--show" ]]; then
+    [[ -e "${MARKER}" ]] && exit 0
+    # Remember first, so a problem with the Welcome app can never make it
+    # pop up at every login.
+    mkdir -p "${STATE_DIR}"
+    date '+%Y-%m-%d' >"${MARKER}"
+fi
+
+have plasma-welcome || exit 0
+
+pages="Welcome"
+
+# Show the "get online" page only when there is no connection.
+if have nmcli; then
+    connectivity="$(timeout 10 nmcli networking connectivity 2>/dev/null)" || connectivity=""
+    if [[ "${connectivity}" == "none" ]]; then
+        pages+=",Network"
+    fi
+fi
+
+for page in "${PAGES_DIR}"/[0-9][0-9]-*.qml; do
+    [[ -r "${page}" ]] || continue
+    pages+=",${page##*/}"
+done
+
+exec plasma-welcome --pages "${pages}"

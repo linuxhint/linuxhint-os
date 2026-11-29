@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LinuxHint OS horizontal logo (placeholder). 760 x 200 units. Text uses Noto Sans. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="200" viewBox="0 0 760 200">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1BB8A6"/>
+      <stop offset="1" stop-color="#0B857E"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(12 12) scale(0.6875)">
+    <rect x="16" y="16" width="224" height="224" rx="52" ry="52" fill="url(#tile)"/>
+    <g fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M84 70 V186"/>
+      <path d="M124 70 V186"/>
+      <path d="M124 150 C124 116 172 116 172 150 V186"/>
+    </g>
+  </g>
+  <text x="212" y="128" font-family="'Noto Sans', sans-serif" font-size="84" font-weight="700" fill="#FFFFFF">LinuxHint<tspan font-weight="400" fill="#CFE3E6" dx="18">OS</tspan></text>
+</svg>

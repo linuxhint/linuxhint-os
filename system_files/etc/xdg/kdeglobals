@@ -1,0 +1,6 @@
+# LinuxHint OS defaults for new users. Files in /etc/xdg are read before the
+# Fedora defaults in /usr/share/kde-settings, so only the keys set here change.
+[KDE]
+LookAndFeelPackage=org.linuxhint.desktop
+DefaultLightLookAndFeel=org.linuxhint.desktop
+DefaultDarkLookAndFeel=org.linuxhint.dark.desktop

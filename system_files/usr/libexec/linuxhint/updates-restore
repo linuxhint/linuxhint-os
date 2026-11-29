@@ -1,0 +1,10 @@
+#!/usr/bin/bash
+# Make the computer start the previous version of LinuxHint OS at the next
+# restart. Personal files, apps and settings are not touched.
+#
+# Run through pkexec by the Updates app (polkit action
+# org.linuxhint.updates.restore, administrator password needed). The app
+# has already asked "are you sure", hence --yes. Takes no arguments.
+set -euo pipefail
+
+exec lh restore --yes

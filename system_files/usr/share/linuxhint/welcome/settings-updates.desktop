@@ -1,0 +1,13 @@
+# Makes "Updates" show up inside Settings, including its search box.
+# build_files/70-welcome.sh installs this file as
+# /usr/share/plasma/systemsettings/externalmodules/org.linuxhint.updates.desktop
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=SystemSettingsExternalApp
+Name=Updates
+Comment=See your version, check for updates or restore the previous version
+Icon=system-software-update
+Exec=/usr/libexec/linuxhint/updates-app
+X-KDE-System-Settings-Parent-Category=system-administration
+X-KDE-Weight=10
+X-KDE-Keywords=update,updates,upgrade,version,restart,restore,previous,rollback,undo

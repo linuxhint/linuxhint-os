@@ -1,0 +1,353 @@
+#!/usr/bin/bash
+# Install the apps that belong to one or more profiles (Everyday, Office,
+# Developer, Gaming, ...). Welcome calls this when someone presses "Set up".
+#
+#   apps-install-profile --start PROFILE...   start in the background and return
+#   apps-install-profile PROFILE...           do the work (what --start runs)
+#   apps-install-profile --list PROFILE       print "app id<TAB>name" for this computer
+#   apps-install-profile --check              check every list file for mistakes
+#
+# The profiles are the *.list files in /usr/share/linuxhint/apps.
+#
+# Exit codes: 0 fine (or started), 1 something could not be installed,
+# 2 wrong usage or a bad list, 3 an install is already running,
+# 4 the administrator password was not given.
+set -euo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+APPS_DIR="${LINUXHINT_APPS_DIR:-/usr/share/linuxhint/apps}"
+ARCH="${LINUXHINT_ARCH:-$(uname -m)}"
+NET_URL="${LINUXHINT_NET_URL:-https://dl.flathub.org/repo/config}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+LOCK_FILE="${RUNTIME_DIR}/linuxhint-apps-install.lock"
+LOG_FILE="${RUNTIME_DIR}/linuxhint-apps-install.log"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+trim() {
+    local text="$1"
+    text="${text#"${text%%[![:space:]]*}"}"
+    text="${text%"${text##*[![:space:]]}"}"
+    printf '%s' "${text}"
+}
+
+valid_profile() {
+    [[ "$1" =~ ^[a-z][a-z0-9-]*$ && -r "${APPS_DIR}/$1.list" ]]
+}
+
+# read_profile PROFILE [all]
+# Prints "id<TAB>name<TAB>arches" for every app in the profile that fits this
+# computer (or every app, with "all"). Returns 2 when a line is malformed.
+read_profile() {
+    local file="${APPS_DIR}/$1.list" every="${2:-}" line id name arches number=0 bad=0
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        number=$((number + 1))
+        line="$(trim "${line}")"
+        [[ -z "${line}" || "${line}" == \#* ]] && continue
+        IFS='|' read -r id name arches <<<"${line}"
+        id="$(trim "${id}")"
+        name="$(trim "${name:-}")"
+        arches="$(trim "${arches:-}")"
+        if [[ ! "${id}" =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$ ]] ||
+            [[ -z "${name}" || "${name}" == *$'\t'* ]] ||
+            [[ -n "${arches}" && ! "${arches}" =~ ^(x86_64|aarch64)( (x86_64|aarch64))*$ ]]; then
+            printf '%s line %d is not valid: %s\n' "${file}" "${number}" "${line}" >&2
+            bad=1
+            continue
+        fi
+        if [[ -z "${every}" && -n "${arches}" && " ${arches} " != *" ${ARCH} "* ]]; then
+            continue
+        fi
+        printf '%s\t%s\t%s\n' "${id}" "${name}" "${arches}"
+    done <"${file}"
+    ((bad == 0)) || return 2
+}
+
+check_lists() {
+    local file profile lines count=0 failed=0
+    for file in "${APPS_DIR}"/*.list; do
+        [[ -e "${file}" ]] || continue
+        profile="${file##*/}"
+        profile="${profile%.list}"
+        count=$((count + 1))
+        if ! valid_profile "${profile}"; then
+            printf '%s: the file name must be lower-case letters, numbers and dashes\n' "${file}" >&2
+            failed=1
+            continue
+        fi
+        if ! lines="$(read_profile "${profile}" all)"; then
+            failed=1
+            continue
+        fi
+        if [[ -n "$(cut -f1 <<<"${lines}" | sort | uniq -d)" ]]; then
+            printf '%s: an app is listed twice\n' "${file}" >&2
+            failed=1
+        fi
+    done
+    if ((count == 0)); then
+        printf 'No list files found in %s\n' "${APPS_DIR}" >&2
+        return 2
+    fi
+    ((failed == 0)) || return 2
+    printf 'Checked %d list files in %s\n' "${count}" "${APPS_DIR}"
+}
+
+notify() {
+    # notify TITLE BODY [ICON]
+    have notify-send || return 0
+    notify-send --app-name "LinuxHint OS" --icon "${3:-system-software-install}" "$1" "$2" >/dev/null 2>&1 || true
+}
+
+# Start a program that keeps running after the caller has gone away.
+detach() {
+    # 9>&- : the new program must not hold on to our "already running" lock.
+    if have systemd-run && systemd-run --user --collect --quiet -- "$@" >/dev/null 2>&1 9>&-; then
+        return 0
+    fi
+    setsid -f "$@" </dev/null >/dev/null 2>&1 9>&-
+}
+
+# ---------------------------------------------------------------------------
+# The progress window. It is a kdialog progress bar steered over D-Bus. When
+# the person closes it the D-Bus calls simply stop working and the install
+# carries on quietly.
+# ---------------------------------------------------------------------------
+
+PROGRESS_BUS=""
+PROGRESS_PATH=""
+
+progress_open() {
+    # progress_open TEXT STEPS
+    local ref=""
+    PROGRESS_BUS=""
+    have kdialog && have busctl || return 0
+    ref="$(timeout 20 kdialog --title "Setting up your apps" --icon system-software-install \
+        --desktopfile org.linuxhint.welcome --progressbar "$1" "$2" 2>/dev/null 9>&-)" || return 0
+    read -r PROGRESS_BUS PROGRESS_PATH <<<"${ref}"
+    if [[ "${PROGRESS_BUS}" != org.kde.kdialog* || "${PROGRESS_PATH}" != /* ]]; then
+        PROGRESS_BUS=""
+    fi
+    # No Cancel button: stopping half way is not offered, and a button that
+    # does nothing would be a lie.
+    progress_call call showCancelButton b false
+}
+
+progress_call() {
+    [[ -n "${PROGRESS_BUS}" ]] || return 0
+    if ! timeout 5 busctl --user "$1" "${PROGRESS_BUS}" "${PROGRESS_PATH}" org.kde.kdialog.ProgressDialog "${@:2}" >/dev/null 2>&1; then
+        PROGRESS_BUS=""
+    fi
+}
+
+progress_text() { progress_call call setLabelText s "$1"; }
+progress_value() { progress_call set-property value i "$1"; }
+progress_close() {
+    progress_call call close
+    PROGRESS_BUS=""
+}
+
+# ---------------------------------------------------------------------------
+# Checks before installing
+# ---------------------------------------------------------------------------
+
+online() {
+    have curl || return 0
+    curl -fsS --max-time 10 -o /dev/null "${NET_URL}" >/dev/null 2>&1
+}
+
+# Returns 0 once the internet is reachable, 1 when the person gives up.
+wait_for_internet() {
+    while ! online; do
+        have kdialog || return 1
+        if ! timeout 900 kdialog --title "Setting up your apps" --icon network-offline \
+            --desktopfile org.linuxhint.welcome \
+            --warningcontinuecancel "This computer is not connected to the internet, so the apps cannot be downloaded yet.
+
+Connect to Wi-Fi or plug in a network cable, then choose Try again." \
+            --continue-label "Try again" --cancel-label "Not now" >/dev/null 2>&1; then
+            return 1
+        fi
+    done
+}
+
+flathub_ready() {
+    flatpak remotes --system --columns=name 2>/dev/null | grep -qx 'flathub'
+}
+
+is_admin() {
+    [[ " $(id -nG 2>/dev/null) " == *" wheel "* ]]
+}
+
+join_names() {
+    local out="" item
+    for item in "$@"; do
+        out+="${out:+, }${item}"
+    done
+    printf '%s' "${out}"
+}
+
+open_developer_window() {
+    if have konsole; then
+        detach konsole --separate -e "${LIBEXEC}/apps-dev-setup" && return 0
+    fi
+    notify "Developer tools" "Open the Terminal app and type: lh dev" utilities-terminal
+}
+
+# ---------------------------------------------------------------------------
+# The work
+# ---------------------------------------------------------------------------
+
+run_install() {
+    local profile developer=0 id name
+    local -a ids=() names=() todo_ids=() todo_names=() done_names=() failed_names=()
+    local -A seen=() label=()
+
+    exec 9>"${LOCK_FILE}"
+    if ! flock -n 9; then
+        notify "Apps are already being installed" "Please wait for that to finish, then try again."
+        return 3
+    fi
+
+    for profile in "$@"; do
+        [[ "${profile}" == "developer" ]] && developer=1
+        while IFS=$'\t' read -r id name _; do
+            [[ -n "${id}" && -z "${seen[${id}]:-}" ]] || continue
+            seen["${id}"]=1
+            label["${id}"]="${name}"
+            ids+=("${id}")
+            names+=("${name}")
+        done < <(read_profile "${profile}")
+    done
+
+    if ((developer == 1)); then
+        open_developer_window
+    fi
+
+    for id in "${ids[@]}"; do
+        if ! flatpak info --system "${id}" >/dev/null 2>&1; then
+            todo_ids+=("${id}")
+            todo_names+=("${label[${id}]}")
+        fi
+    done
+
+    if ((${#todo_ids[@]} == 0)); then
+        if ((${#ids[@]} > 0)); then
+            notify "Your apps are ready" "Everything you chose is already installed. You can find it in the start menu."
+        elif ((developer == 0)); then
+            notify "Nothing to add" "There are no extra apps for this kind of computer."
+        fi
+        return 0
+    fi
+
+    if ! wait_for_internet; then
+        notify "No apps were installed" "This computer is not connected to the internet. Open Welcome from the start menu to try again." network-offline
+        return 1
+    fi
+    if ! flathub_ready; then
+        notify "No apps were installed" "The App Store is still getting ready. Please try again in a few minutes." dialog-warning
+        return 1
+    fi
+
+    local total=${#todo_ids[@]} step=0 code=0 word
+    local -a command=("${LIBEXEC}/apps-install-run" "${todo_ids[@]}")
+    is_admin || command=(pkexec "${command[@]}")
+
+    : >"${LOG_FILE}"
+    progress_open "Getting ready. You can keep using your computer." "${total}"
+
+    while IFS=' ' read -r word id; do
+        case "${word}" in
+            BEGIN)
+                progress_text "Installing ${label[${id}]:-${id}} ($((step + 1)) of ${total}).
+You can keep using your computer. This window closes when everything is ready."
+                ;;
+            DONE)
+                step=$((step + 1))
+                done_names+=("${label[${id}]:-${id}}")
+                progress_value "${step}"
+                ;;
+            FAILED)
+                step=$((step + 1))
+                failed_names+=("${label[${id}]:-${id}}")
+                progress_value "${step}"
+                ;;
+            EXIT)
+                code="${id}"
+                ;;
+        esac
+    done < <(
+        set +e
+        "${command[@]}" 2>>"${LOG_FILE}"
+        echo "EXIT $?"
+    )
+    progress_close
+
+    if ((${#done_names[@]} + ${#failed_names[@]} == 0)); then
+        case "${code}" in
+            126 | 127)
+                notify "No apps were installed" "Installing apps needs an administrator password. Ask the person who looks after this computer, then try again from Welcome." dialog-password
+                return 4
+                ;;
+        esac
+        notify "No apps were installed" "Something went wrong before the download started. Please try again from Welcome, or use the App Store." dialog-warning
+        return 1
+    fi
+
+    if ((${#failed_names[@]} == 0)); then
+        notify "Your apps are ready" "Installed: $(join_names "${done_names[@]}"). You can find them in the start menu."
+        return 0
+    fi
+    if ((${#done_names[@]} == 0)); then
+        notify "The apps could not be installed" "Not installed: $(join_names "${failed_names[@]}"). Check your internet connection, then try again from Welcome or the App Store." dialog-warning
+    else
+        notify "Some apps are ready" "Installed: $(join_names "${done_names[@]}"). Not installed: $(join_names "${failed_names[@]}"). You can try those again from the App Store." dialog-warning
+    fi
+    return 1
+}
+
+usage() {
+    printf 'Usage: %s [--start] PROFILE...\n       %s --list PROFILE\n       %s --check\n' \
+        "${0##*/}" "${0##*/}" "${0##*/}" >&2
+    exit 2
+}
+
+main() {
+    local mode="run" profile
+    case "${1:-}" in
+        --start) mode="start"; shift ;;
+        --list) mode="list"; shift ;;
+        --check)
+            check_lists
+            return
+            ;;
+        -*) usage ;;
+    esac
+    (($# > 0)) || usage
+    for profile in "$@"; do
+        if ! valid_profile "${profile}"; then
+            printf 'There is no profile called "%s" in %s\n' "${profile}" "${APPS_DIR}" >&2
+            exit 2
+        fi
+    done
+
+    case "${mode}" in
+        list)
+            (($# == 1)) || usage
+            read_profile "$1" | cut -f1,2
+            ;;
+        start)
+            # Say "already running" straight away so Welcome can show it.
+            exec 9>"${LOCK_FILE}"
+            flock -n 9 || exit 3
+            flock -u 9
+            exec 9>&-
+            detach "${SELF}" "$@"
+            ;;
+        run)
+            run_install "$@"
+            ;;
+    esac
+}
+
+main "$@"

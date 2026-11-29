@@ -1,0 +1,94 @@
+#!/usr/bin/bash
+# Switch the desktop layout or the colours. Used by the "Choose your
+# layout" page in Welcome.
+#
+#   welcome-layout layout windows|mac    taskbar at the bottom, or bar on top plus dock
+#   welcome-layout colours light|dark
+#   welcome-layout current               print "layout<TAB>colours"
+#
+# Each combination is one of the LinuxHint OS global themes:
+#   org.linuxhint.desktop           Windows-style layout, light
+#   org.linuxhint.dark.desktop      Windows-style layout, dark
+#   org.linuxhint.mac.desktop       Mac-style layout, light
+#   org.linuxhint.macdark.desktop   Mac-style layout, dark
+#
+# Changing the layout rebuilds the panels (--resetLayout). Changing only the
+# colours leaves the panels as the person arranged them.
+#
+# "current" prints "other<TAB>other" when a theme from somewhere else is in
+# use, for example one picked in Settings.
+#
+# Exit codes: 0 done, 1 could not be applied, 2 wrong usage,
+# 3 the theme is not installed.
+set -euo pipefail
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+theme_for() {
+    case "$1 $2" in
+        "windows light") printf 'org.linuxhint.desktop' ;;
+        "windows dark") printf 'org.linuxhint.dark.desktop' ;;
+        "mac light") printf 'org.linuxhint.mac.desktop' ;;
+        "mac dark") printf 'org.linuxhint.macdark.desktop' ;;
+    esac
+}
+
+# New accounts start with the Windows-style light theme (/etc/xdg/kdeglobals).
+LAYOUT="windows"
+COLOURS="light"
+
+load_current() {
+    local theme=""
+    have kreadconfig6 || return 0
+    theme="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null)" || return 0
+    case "${theme}" in
+        "" | org.linuxhint.desktop) ;;
+        org.linuxhint.dark.desktop) COLOURS="dark" ;;
+        org.linuxhint.mac.desktop) LAYOUT="mac" ;;
+        org.linuxhint.macdark.desktop) LAYOUT="mac" COLOURS="dark" ;;
+        *) LAYOUT="other" COLOURS="other" ;;
+    esac
+}
+
+# apply THEME [--resetLayout]
+apply() {
+    local theme="$1"
+    if ! have plasma-apply-lookandfeel; then
+        echo "plasma-apply-lookandfeel is missing." >&2
+        exit 1
+    fi
+    if ! timeout 20 plasma-apply-lookandfeel --list 2>/dev/null | grep -qxF "${theme}"; then
+        echo "The theme ${theme} is not installed." >&2
+        exit 3
+    fi
+    if ! timeout 60 plasma-apply-lookandfeel "${@:2}" --apply "${theme}" >/dev/null; then
+        echo "The theme ${theme} could not be applied." >&2
+        exit 1
+    fi
+}
+
+load_current
+
+case "${1:-} ${2:-}" in
+    "current ")
+        printf '%s\t%s\n' "${LAYOUT}" "${COLOURS}"
+        ;;
+    "layout windows" | "layout mac")
+        # Coming from someone else's theme, start with light colours.
+        [[ "${COLOURS}" == "other" ]] && COLOURS="light"
+        apply "$(theme_for "$2" "${COLOURS}")" --resetLayout
+        ;;
+    "colours light" | "colours dark")
+        # Coming from someone else's theme there are no panels of ours to
+        # keep, so set up the Windows-style ones.
+        if [[ "${LAYOUT}" == "other" ]]; then
+            apply "$(theme_for windows "$2")" --resetLayout
+        else
+            apply "$(theme_for "${LAYOUT}" "$2")"
+        fi
+        ;;
+    *)
+        echo "Usage: ${0##*/} layout windows|mac | colours light|dark | current" >&2
+        exit 2
+        ;;
+esac

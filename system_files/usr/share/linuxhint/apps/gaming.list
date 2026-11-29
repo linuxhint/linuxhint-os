@@ -1,0 +1,9 @@
+# Apps added when someone ticks "Gaming" in Welcome.
+# Format: Flathub app ID | Name shown to people | Computer types (optional)
+# See everyday.list for the details.
+#
+# All of these exist for Intel and AMD computers only, so Welcome hides the
+# Gaming choice everywhere else.
+com.valvesoftware.Steam | Steam | x86_64
+net.lutris.Lutris | Lutris | x86_64
+com.heroicgameslauncher.hgl | Heroic Games Launcher | x86_64

@@ -1,0 +1,155 @@
+#!/usr/bin/bash
+# Describe the update state of this computer in a form scripts can read.
+#
+#   updates-info             print "key<TAB>value" lines
+#   updates-info --details   print the technical details, for support
+#
+# Keys: ok (1 when the details could be read), name, version, date, image,
+# digest, signature, staged, staged_version, staged_date, staged_digest,
+# previous, previous_version, previous_date, restore_queued, busy.
+set -euo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+OS_RELEASE="${LINUXHINT_OS_RELEASE:-/etc/os-release}"
+SERVICE="bootc-fetch-apply-updates.service"
+TIMER="bootc-fetch-apply-updates.timer"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+os_value() {
+    local line
+    line="$(grep -m 1 "^$1=" "${OS_RELEASE}" 2>/dev/null)" || return 0
+    line="${line#*=}"
+    line="${line%\"}"
+    line="${line#\"}"
+    printf '%s' "${line}"
+}
+
+systemd_value() {
+    have systemctl || return 0
+    systemctl show "$1" -p "$2" --value 2>/dev/null || true
+}
+
+json=""
+if have pkexec; then
+    json="$(timeout 20 pkexec "${LIBEXEC}/updates-status" 2>/dev/null)" || json=""
+fi
+
+busy=0
+case "$(systemd_value "${SERVICE}" ActiveState)" in
+    activating | active | reloading) busy=1 ;;
+esac
+
+mode="lines"
+[[ "${1:-}" == "--details" ]] && mode="details"
+
+printf '%s' "${json}" | python3 -c '
+import datetime, json, sys
+
+mode, name, os_version, busy, last_check, last_result = sys.argv[1:7]
+
+def g(o, *path):
+    for k in path:
+        if not isinstance(o, dict):
+            return None
+        o = o.get(k)
+    return o
+
+def nice_date(stamp):
+    if not stamp:
+        return ""
+    try:
+        when = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return stamp
+    return f"{when.day} {when:%B} {when.year}"
+
+try:
+    data = json.load(sys.stdin)
+    if not isinstance(data, dict):
+        data = {}
+except Exception:
+    data = {}
+
+status = g(data, "status") or {}
+booted = g(status, "booted")
+ok = bool(booted)
+
+def slot(key):
+    s = g(status, key)
+    return {
+        "present": "1" if s else "0",
+        "version": g(s, "image", "version") or "",
+        "date": nice_date(g(s, "image", "timestamp")),
+        "stamp": g(s, "image", "timestamp") or "",
+        "digest": g(s, "image", "imageDigest") or "",
+        "image": g(s, "image", "image", "image") or "",
+    }
+
+now, staged, previous = slot("booted"), slot("staged"), slot("rollback")
+signature = g(data, "spec", "image", "signature")
+if isinstance(signature, dict):
+    signature = next(iter(signature), "other")
+queued = bool(g(status, "rollbackQueued")) or g(data, "spec", "bootOrder") == "rollback"
+
+# The version from the image itself is the one people see elsewhere
+# (lh status, About this System), so prefer it when it is a real one.
+version = os_version if os_version and os_version != "dev" else (now["version"] or os_version)
+
+out = {
+    "ok": "1" if ok else "0",
+    "name": name or "LinuxHint OS",
+    "version": version,
+    "date": now["date"],
+    "image": now["image"] or (g(data, "spec", "image", "image") or ""),
+    "digest": now["digest"],
+    "signature": signature or "",
+    "staged": staged["present"],
+    "staged_version": staged["version"],
+    "staged_date": staged["date"],
+    "staged_digest": staged["digest"],
+    "previous": previous["present"],
+    "previous_version": previous["version"],
+    "previous_date": previous["date"],
+    "restore_queued": "1" if queued else "0",
+    "busy": busy,
+}
+
+if mode == "lines":
+    for key, value in out.items():
+        print(key + "\t" + str(value).replace("\t", " ").replace("\n", " "))
+    sys.exit(0)
+
+def line(label, value):
+    print((label + ":").ljust(24) + (value or "not known"))
+
+line("System", out["name"])
+line("Version", out["version"])
+if not ok:
+    print()
+    print("The update details could not be read on this computer.")
+else:
+    line("Built on", now["stamp"])
+    line("Update source", out["image"])
+    line("Version ID", out["digest"])
+    line("Signature check", {"containerPolicy": "on (signed updates only)", "insecure": "off"}.get(out["signature"], out["signature"] or "not set"))
+    print()
+    if staged["present"] == "1":
+        line("Waiting for restart", staged["version"])
+        line("  built on", staged["stamp"])
+        line("  version ID", staged["digest"])
+    else:
+        line("Waiting for restart", "nothing")
+    if previous["present"] == "1":
+        line("Previous version", previous["version"])
+        line("  built on", previous["stamp"])
+        line("  version ID", previous["digest"])
+    else:
+        line("Previous version", "none kept yet")
+    line("Going back at restart", "yes" if queued else "no")
+print()
+line("Download running now", "yes" if busy == "1" else "no")
+line("Last automatic check", last_check if last_check not in ("", "n/a", "0") else "not yet")
+line("Result of that check", last_result)
+' "${mode}" "$(os_value PRETTY_NAME)" "$(os_value IMAGE_VERSION)" "${busy}" \
+    "$(systemd_value "${TIMER}" LastTriggerUSec)" "$(systemd_value "${SERVICE}" Result)"

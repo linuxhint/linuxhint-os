@@ -1,0 +1,3 @@
+# Loading screen shown while the desktop starts.
+[KSplash]
+Theme=org.kde.breeze.desktop

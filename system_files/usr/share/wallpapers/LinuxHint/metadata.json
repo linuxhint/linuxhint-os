@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "LinuxHint"
+            }
+        ],
+        "Id": "LinuxHint",
+        "Name": "LinuxHint",
+        "License": "CC-BY-SA-4.0"
+    }
+}

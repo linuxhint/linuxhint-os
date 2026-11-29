@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "LinuxHint"
+            }
+        ],
+        "Category": "",
+        "Description": "Dark look with a top bar and a dock",
+        "Id": "org.linuxhint.macdark.desktop",
+        "License": "GPL-2.0-or-later",
+        "Name": "LinuxHint Dock Dark",
+        "Website": "https://linuxhint.com"
+    }
+}

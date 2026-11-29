@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LinuxHint OS start menu icon (placeholder). Flat and bold so it stays clear at 22 px. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="4" y="4" width="56" height="56" rx="14" ry="14" fill="#12A594"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20.5 17 V47"/>
+    <path d="M31.5 17 V47"/>
+    <path d="M31.5 37.5 C31.5 28.5 44.5 28.5 44.5 37.5 V47"/>
+  </g>
+</svg>

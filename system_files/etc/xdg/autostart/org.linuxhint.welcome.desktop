@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome
+Comment=Shows Welcome the first time you log in
+Exec=/usr/libexec/linuxhint/welcome-first-run
+Icon=linuxhint-logo
+Terminal=false
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

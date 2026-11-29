@@ -45,6 +45,8 @@ jobs:
         run: |
           podman run --rm -v "$PWD/lh:/lh:ro" quay.io/fedora/fedora:45 \
             bash -c 'dnf5 install -y -q python3 >/dev/null 2>&1 && bash /lh/tests/run.sh' | tail -n 15
+      - name: Welcome and Updates tests
+        run: tests/desktop/run.sh 2>&1 | tail -n 25
 
   build:
     name: Build (${{ matrix.arch }})

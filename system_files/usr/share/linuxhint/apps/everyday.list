@@ -1,0 +1,9 @@
+# Apps added when someone ticks "Everyday" in Welcome.
+#
+# One app per line:   Flathub app ID | Name shown to people | Computer types
+#
+# The third part is optional. Leave it out when the app works on every
+# computer. Write x86_64 for Intel and AMD only, or aarch64 for ARM only.
+# Check an app before adding it: tests/desktop/run.sh --online
+org.videolan.VLC | VLC media player
+org.kde.kolourpaint | KolourPaint

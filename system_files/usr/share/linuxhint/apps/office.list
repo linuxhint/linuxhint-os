@@ -1,0 +1,10 @@
+# Apps added when someone ticks "Office" in Welcome.
+# Format: Flathub app ID | Name shown to people | Computer types (optional)
+# See everyday.list for the details.
+#
+# Thunderbird and Zoom are only published for Intel and AMD computers, so
+# ARM computers get Evolution and Jitsi Meet for the same jobs.
+org.mozilla.Thunderbird | Thunderbird | x86_64
+org.gnome.Evolution | Evolution | aarch64
+us.zoom.Zoom | Zoom | x86_64
+org.jitsi.jitsi-meet | Jitsi Meet | aarch64

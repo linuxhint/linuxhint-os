@@ -98,18 +98,15 @@ def clean(text):
 QMP_SOCKET = "/tmp/lh-smoke-qmp.sock"
 
 
-def screenshot(path):
-    """Save what is on the VM's screen as a PNG (via the QEMU monitor)."""
+def qmp(*commands):
+    """Send commands to the QEMU monitor. Returns False on any error."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as monitor:
             monitor.settimeout(30)
             monitor.connect(QMP_SOCKET)
             stream = monitor.makefile("rw")
             stream.readline()  # greeting
-            for command in (
-                {"execute": "qmp_capabilities"},
-                {"execute": "screendump", "arguments": {"filename": os.path.abspath(path), "format": "png"}},
-            ):
+            for command in ({"execute": "qmp_capabilities"},) + commands:
                 stream.write(json.dumps(command) + "\n")
                 stream.flush()
                 while True:
@@ -117,32 +114,80 @@ def screenshot(path):
                     if "return" in reply or "error" in reply:
                         break
                 if "error" in reply:
-                    print(f"  screenshot failed: {reply['error']}", flush=True)
+                    print(f"  monitor command failed: {reply['error']}", flush=True)
                     return False
-        print(f"  screenshot saved: {path}", flush=True)
         return True
     except (OSError, ValueError) as error:
-        print(f"  screenshot failed: {error}", flush=True)
+        print(f"  monitor command failed: {error}", flush=True)
         return False
 
 
+def screenshot(path):
+    """Save what is on the VM's screen as a PNG."""
+    ok = qmp({"execute": "screendump", "arguments": {"filename": os.path.abspath(path), "format": "png"}})
+    if ok:
+        print(f"  screenshot saved: {path}", flush=True)
+    return ok
+
+
+def press(*keys):
+    """Press a key combination on the VM's keyboard."""
+    return qmp({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": key} for key in keys]}})
+
+
 def take_screenshots(vm, directory):
-    """Login screen first, then log the test user in automatically and
-    capture the desktop. Informational: never fails the run."""
+    """Login screen first, then log the test user in automatically and walk
+    through the desktop. Informational: never fails the run."""
     os.makedirs(directory, exist_ok=True)
-    run(vm, "sleep 15")
-    screenshot(os.path.join(directory, "01-login-screen.png"))
+
+    def shot(name, wait=6):
+        run(vm, f"sleep {wait}")
+        screenshot(os.path.join(directory, name))
+
+    shot("01-first-screen.png", 15)
 
     # Works for both login managers Fedora KDE has shipped (same file format).
     autologin = "[Autologin]\\nUser=%s\\nSession=plasma\\n" % USER
     run(vm, "sudo mkdir -p /etc/sddm.conf.d /etc/plasmalogin.conf.d"
             f" && printf '{autologin}' | sudo tee /etc/sddm.conf.d/90-test-autologin.conf /etc/plasmalogin.conf.d/90-test-autologin.conf >/dev/null")
     _, output = run(vm, "systemctl show -p Id --value display-manager.service; sudo systemctl restart display-manager.service")
-    print(f"  login manager: {output.strip().splitlines()[0] if output.strip() else 'unknown'}", flush=True)
+    print(f"  login manager: {output.strip().splitlines()[-1] if output.strip() else 'unknown'}", flush=True)
     rc, _ = run(vm, f"timeout 180 bash -c 'until pgrep -u {USER} -x plasmashell >/dev/null; do sleep 3; done'", timeout=240)
     print(f"{'PASS' if rc == 0 else 'WARN'}  desktop session started for screenshots", flush=True)
-    run(vm, "sleep 45")
-    screenshot(os.path.join(directory, "02-desktop.png"))
+    shot("02-first-login.png", 50)
+
+    # Talk to the desktop session from the serial shell (same user).
+    run(vm, "export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
+            " WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland")
+
+    for number, key in enumerate(("right", "right", "right", "right"), start=1):
+        press("alt", key)
+        shot(f"03-welcome-page-{number}.png", 4)
+
+    run(vm, "pkill -x plasma-welcome; true")
+    shot("04-desktop.png", 8)
+
+    press("meta_l")
+    shot("05-start-menu.png", 6)
+    press("esc")
+
+    run(vm, "(setsid /usr/libexec/linuxhint/updates-app >/dev/null 2>&1 &) ; true")
+    shot("06-updates.png", 12)
+    run(vm, "pkill -x kdialog; true")
+
+    run(vm, "(setsid dolphin >/dev/null 2>&1 &) ; true")
+    shot("07-files.png", 12)
+    run(vm, "pkill -x dolphin; true")
+
+    rc, output = run(vm, "/usr/libexec/linuxhint/welcome-layout layout mac", timeout=120)
+    print(f"{'PASS' if rc == 0 else 'WARN'}  switch to the Mac-style layout {output.strip()[-200:] if rc else ''}", flush=True)
+    shot("08-mac-layout.png", 20)
+    rc, output = run(vm, "/usr/libexec/linuxhint/welcome-layout colours dark", timeout=120)
+    print(f"{'PASS' if rc == 0 else 'WARN'}  switch to dark colours {output.strip()[-200:] if rc else ''}", flush=True)
+    shot("09-mac-dark.png", 20)
+    run(vm, "/usr/libexec/linuxhint/welcome-layout colours light; /usr/libexec/linuxhint/welcome-layout layout windows", timeout=180)
+    shot("10-back-to-default.png", 20)
+
     _, output = run(vm, "free -m | sed -n 2p; uptime")
     print(f"  memory and load with desktop running: {output.strip()}", flush=True)
 

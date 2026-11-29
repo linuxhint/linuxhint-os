@@ -1,0 +1,57 @@
+#!/usr/bin/bash
+# Tell the person once when an update has been downloaded and is waiting
+# for a restart. Run by linuxhint-update-notify.timer shortly after login
+# and about every 30 minutes after that.
+#
+# It never nags: the update it has already mentioned is remembered in
+# ~/.local/state/linuxhint/update-notified, and nothing else is ever
+# announced from here.
+set -euo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/linuxhint"
+STATE_FILE="${STATE_DIR}/update-notified"
+# How long the message may stay on screen before we stop waiting for an
+# answer (seconds).
+WAIT_LIMIT="${LINUXHINT_NOTIFY_WAIT:-43200}"
+
+command -v notify-send >/dev/null 2>&1 || exit 0
+
+declare -A INFO=()
+while IFS=$'\t' read -r key value; do
+    [[ -n "${key}" ]] && INFO["${key}"]="${value}"
+done < <("${LIBEXEC}/updates-info" 2>/dev/null || true)
+
+[[ "${INFO[ok]:-0}" == 1 && "${INFO[staged]:-0}" == 1 ]] || exit 0
+
+# What identifies this particular update.
+update="${INFO[staged_digest]:-}"
+[[ -n "${update}" ]] || update="${INFO[staged_version]:-}"
+[[ -n "${update}" ]] || update="unnamed-update"
+
+seen=""
+[[ -r "${STATE_FILE}" ]] && seen="$(head -n 1 "${STATE_FILE}")"
+[[ "${seen}" == "${update}" ]] && exit 0
+
+# Remember before showing, so nothing can make the message appear twice.
+mkdir -p "${STATE_DIR}"
+printf '%s\n' "${update}" >"${STATE_FILE}"
+
+# The message stays until it is answered or closed. Clicking the message
+# itself counts as "default".
+answer="$(timeout "${WAIT_LIMIT}" notify-send \
+    --app-name "Updates" \
+    --icon system-software-update \
+    --hint string:desktop-entry:org.linuxhint.updates \
+    --expire-time 0 \
+    --action "default=Open Updates" \
+    --action "restart=Restart now" \
+    --action "later=Later" \
+    "An update is ready" \
+    "Restart when it suits you to finish updating." 2>/dev/null)" || answer=""
+
+case "${answer}" in
+    restart) "${LIBEXEC}/updates-action" restart || true ;;
+    default) "${LIBEXEC}/updates-action" open || true ;;
+esac
+exit 0
