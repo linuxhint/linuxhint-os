@@ -1,0 +1,24 @@
+/* LinuxHint OS look for the installer. */
+
+@import "anaconda-branding.css";
+@import "anaconda-branding-compat.css";
+
+#badge {
+    inline-size: 225px;
+    block-size: 80px;
+    background-image: url("logo.png");
+    background-size: contain;
+    background-repeat: no-repeat;
+}
+
+.anaconda {
+    --brand-default-light: #FFA347;
+    --brand-default: #FA7100;
+    --brand-default-dark: #C95A00;
+    --pf-t--global--color--brand--default: #D85F00;
+    --pf-t--global--color--brand--hover: #B84F00;
+    --pf-t--global--color--brand--clicked: #B84F00;
+    .logo {
+        background-image: url("logo.png");
+    }
+}

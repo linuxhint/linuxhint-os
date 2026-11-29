@@ -346,3 +346,22 @@ jobs:
       arch: ${{ matrix.arch }}
       type: anaconda-iso
     secrets: inherit
+
+  live:
+    name: Live ISO
+    needs: manifest
+    # On demand: put [live] in the commit message. For releases use the
+    # "Build live ISO" workflow directly.
+    if: contains(github.event.head_commit.message, '[live]')
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    uses: ./.github/workflows/build-live.yml
+    with:
+      tag: ${{ needs.manifest.outputs.stream }}
+      arch: ${{ matrix.arch }}
+    secrets: inherit
