@@ -72,6 +72,33 @@ jobs:
           config: ${{ runner.temp }}/config.toml
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # The installer programs come from Fedora's packages. Give them the
+      # LinuxHint OS logo, colours and name (see installer/).
+      - name: Brand the installer
+        if: inputs.type == 'anaconda-iso'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso isomd5sum imagemagick cpio
+          version="$(sudo podman run --rm --entrypoint /usr/bin/sh "${IMAGE}:${{ inputs.tag }}" \
+            -c '. /usr/lib/os-release && echo "${VERSION_ID}"')"
+          iso="$(ls output/bootiso/*.iso)"
+          installer/brand-iso.sh "${iso}" "${version}"
+
+      - name: Boot the ISO and photograph the installer
+        if: inputs.type == 'anaconda-iso' && inputs.arch == 'amd64'
+        run: |
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf python3-pexpect
+          sudo python3 tests/iso_boot.py "$(ls output/bootiso/*.iso)" installer-screenshots
+          sudo chown -R "$(id -u):$(id -g)" installer-screenshots
+
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.type == 'anaconda-iso' && inputs.arch == 'amd64'
+        with:
+          name: installer-screenshots-${{ inputs.tag }}
+          path: installer-screenshots/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Collect output
         id: collect
         run: |
