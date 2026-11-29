@@ -66,7 +66,8 @@ kver="$(basename "$(dirname "${kernels[0]}")")"
 DRACUT_NO_XATTR=1 dracut -v --force --zstd --reproducible --no-hostonly \
     --add "dmsquash-live dmsquash-live-autooverlay" \
     "/usr/lib/modules/${kver}/initramfs.img" "${kver}"
-lsinitrd "/usr/lib/modules/${kver}/initramfs.img" | grep -q 'dmsquash-live' ||
+modules="$(lsinitrd -m "/usr/lib/modules/${kver}/initramfs.img")"
+grep -q 'dmsquash-live' <<<"${modules}" ||
     { echo "live: the initramfs cannot boot a live system" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
