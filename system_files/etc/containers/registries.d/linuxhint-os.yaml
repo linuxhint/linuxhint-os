@@ -1,0 +1,5 @@
+# Signatures for LinuxHint OS images are stored next to the image in the
+# registry (cosign / sigstore attachments).
+docker:
+  ghcr.io/linuxhint/linuxhint-os:
+    use-sigstore-attachments: true

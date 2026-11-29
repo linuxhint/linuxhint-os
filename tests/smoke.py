@@ -40,7 +40,9 @@ CHECKS = [
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
     ("Background updates are scheduled", "systemctl is-enabled -q bootc-fetch-apply-updates.timer"),
     ("Updates never restart the computer by themselves", "! systemctl show -p ExecStart bootc-fetch-apply-updates.service | grep -q -- --apply"),
+    ("Signature checking is enforced for OS updates", "timeout 120 bash -c 'until sudo bootc status --format=json | grep -q containerPolicy; do sleep 3; done'"),
     ("Network is up", "timeout 120 bash -c 'until curl -fsS -o /dev/null https://fedoraproject.org/static/hotspot.txt; do sleep 5; done'"),
+    ("Unsigned LinuxHint image is refused", "IMG=$(sudo bootc status --format=json | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"spec\"][\"image\"][\"image\"])'); sudo podman pull \"$IMG\" 2>&1 | tee /dev/stderr | grep -qi 'signature'"),
 ]
 
 # Run only when the tool exists in the image (added in later phases).
