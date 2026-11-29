@@ -21,3 +21,14 @@
   # apparmor="DENIED" operation="capable" profile="unpriv_bwrap" comm="mount" capname="sys_admin"
   ```
   Ubuntu 26.04 ships an AppArmor profile that attaches to any `/usr/bin/bwrap` by path, even one inside a privileged container. osbuild uses bwrap for its build sandbox, so root quietly lost mount and chown. Fix: unload that one profile on the throwaway CI VM (`apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`).
+
+## Phase 2
+
+- CI now proves the OS boots before publishing it: build a qcow2, start it in QEMU/KVM on the runner, log in over the serial console with a Python `pexpect` script, and run checks (`bootc status`, read-only `/usr`, Flatpak, network). 9 of 9 passed on the first try.
+  ```sh
+  sudo SMOKE_PASSWORD=... python3 tests/smoke.py output/qcow2/disk.qcow2
+  ```
+- Trick for checking a command's result over a dumb serial line: send `cmd; echo "LH-RC=$?=END"` and wait for `LH-RC=<number>=END`. The echoed command line contains `$?`, not a number, so only the real result matches.
+- Renaming the OS had a price: the ISO builder refused with `requested repository not found: for distribution "linuxhint-45"`. The qcow2 builder respects `ID_LIKE=fedora`; the ISO builder wants repos for our exact ID. Parked for Phase 5.
+- Gotcha: the disk builder prints its whole manifest to the log, including the test user's password hash. Public repo, public logs. Now filtered with `sed`.
+- Registry clean-up is not just "delete old tags": a multi-arch tag is a list pointing at per-arch images. Delete a per-arch image that an old `stable-DATE` list still points to and that rollback target is broken. `ci/prune.py` walks the lists first.

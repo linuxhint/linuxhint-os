@@ -1,0 +1,88 @@
+---
+name: Build disk image
+description: >
+  Turn a published bootc image into a disk (qcow2, anaconda-iso) with
+  bootc-image-builder. Result lands in ./output.
+
+inputs:
+  image:
+    description: Full image reference, e.g. ghcr.io/linuxhint/linuxhint-os:stable
+    required: true
+  type:
+    description: qcow2 or anaconda-iso
+    required: true
+  config:
+    description: Path to the bootc-image-builder config file (TOML)
+    required: true
+  token:
+    description: Token used to log in to ghcr.io
+    required: true
+  builder:
+    description: bootc-image-builder image
+    default: quay.io/centos-bootc/bootc-image-builder:latest
+
+runs:
+  using: composite
+  steps:
+    - name: Free disk space
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+          /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache || true
+        sudo docker system prune -af || true
+        df -h /
+
+    - name: Prepare runner for the disk builder
+      shell: bash
+      run: |
+        # 1. GitHub runners ship a podman storage setup the builder cannot
+        #    mount. Same reset the official bootc-image-builder action does
+        #    (https://github.com/osbuild/bootc-image-builder/issues/446).
+        sudo rm -rf /var/lib/containers/storage
+        sudo mkdir -p /etc/containers
+        printf '[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' \
+          | sudo tee /etc/containers/storage.conf >/dev/null
+
+        # 2. Ubuntu 26.04 attaches its "unpriv_bwrap" AppArmor profile to any
+        #    /usr/bin/bwrap, including the one osbuild runs inside the builder
+        #    container. That strips root's mount/chown rights and the build
+        #    dies with "mount: ... permission denied". Unload it on this
+        #    throwaway VM.
+        if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+          sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || sudo aa-teardown
+        fi
+
+    - name: Pull image
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        echo "${TOKEN}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+        sudo podman pull "${{ inputs.image }}"
+
+    - name: Build disk image
+      shell: bash
+      run: |
+        mkdir -p output
+        # The builder prints its full manifest, including the test user's
+        # password hash. Keep that out of the public CI log.
+        sudo podman run --rm --privileged --pull=newer \
+          --security-opt label=type:unconfined_t \
+          -v "$(realpath "${{ inputs.config }}"):/config.toml:ro" \
+          -v "$PWD/output:/output" \
+          -v /var/lib/containers/storage:/var/lib/containers/storage \
+          "${{ inputs.builder }}" \
+          --type "${{ inputs.type }}" \
+          --rootfs btrfs \
+          --use-librepo=True \
+          "${{ inputs.image }}" 2>&1 \
+          | sed -E 's/("password": *")[^"]+/\1[hidden]/'
+        sudo chown -R "$(id -u):$(id -g)" output
+        find output -type f -exec ls -lh {} +
+
+    - name: Diagnostics on failure
+      if: failure()
+      shell: bash
+      run: |
+        sudo dmesg | grep -iE "apparmor=\"DENIED\"|denied" | tail -40 || true
+        df -h / || true

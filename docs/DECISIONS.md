@@ -51,3 +51,17 @@ Short log of choices made and why. Newest at the bottom.
 - `ID=linuxhint` with `ID_LIKE=fedora`. Tools that look for Fedora (dnf, bootc-image-builder, Distrobox, Homebrew) fall back to `ID_LIKE`.
 - `VERSION_ID` stays the Fedora number (45) because package tooling reads it.
 - The Fedora logo reference in `os-release` (`LOGO=`) is still present until our own logo exists (Phase 4, needs the logo SVG from Talha).
+
+## 2026-11-29: Boot test over the serial console
+
+- CI builds an amd64 qcow2 from the just-built image, boots it in QEMU/KVM and runs `tests/smoke.py`. The multi-arch tag is only published if it passes.
+- The test logs in over the serial console instead of SSH. Reason: a desktop OS should not ship with an SSH server enabled, and the serial route needs nothing in the image. Only the CI test disk gets `console=ttyS0` and a throwaway random password.
+- Only x86_64 is boot-tested in CI (KVM is available on those runners). aarch64 is built and linted but boot-tested by hand in UTM.
+
+## 2026-11-29: Image retention
+
+- `stable-YYYYMMDD` tags are kept 90 days (the brief asks for at least 30) so rollback and pinning targets exist. `dev-*` test images are kept 14 days. Per-arch images and signatures are kept for as long as a kept tag points at them.
+
+## 2026-11-29: Installer ISO deferred to Phase 5
+
+- `anaconda-iso` fails with `requested repository not found: for distribution "linuxhint-45"`. Options to evaluate in Phase 5: give the builder a repository definition for our ID, try the `bootc-installer` ISO type, or build the ISO from an image variant that keeps `ID=fedora`.

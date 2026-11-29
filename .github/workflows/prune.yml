@@ -1,0 +1,39 @@
+---
+name: Prune old images
+
+# Keeps the registry tidy without removing rollback targets.
+# See ci/prune.py for the exact rules (stable tags kept 90 days).
+
+on:
+  schedule:
+    - cron: "40 5 * * 1" # Mondays
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: "Really delete (unticked = dry run, only prints the plan)"
+        type: boolean
+        default: false
+  push:
+    branches: ["phase-*"]
+    paths: ["ci/prune.py", ".github/workflows/prune.yml"]
+
+jobs:
+  prune:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # Scheduled runs delete. Manual runs delete only when ticked.
+          # Pushes to phase branches are always a dry run.
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.delete }}" = "true" ]; then
+            python3 ci/prune.py --delete
+          else
+            python3 ci/prune.py
+          fi
