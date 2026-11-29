@@ -23,9 +23,13 @@
     --pf-t--global--text--color--link--default: #C25500;
     --pf-t--global--text--color--link--hover: #9E4500;
     .logo {
-        background-image: url("logo.png");
-        background-position: left center;
-        width: 5.6rem;
-        height: 2.6rem;
+        background-image: url("logo.png") !important;
+        background-size: contain !important;
+        background-position: center !important;
+        background-repeat: no-repeat !important;
+        width: 3.4rem !important;
+        min-width: 3.4rem;
+        height: 2.6rem !important;
+        flex-shrink: 0;
     }
 }

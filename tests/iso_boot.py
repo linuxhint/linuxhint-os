@@ -59,6 +59,7 @@ WALK = [
     ("welcome-next", 407, 757, 12),
     ("method-next", 407, 757, 12),
     ("storage-next", 407, 757, 12),
+    ("review-install", 458, 757, 8),
 ]
 
 
