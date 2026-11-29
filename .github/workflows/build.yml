@@ -117,7 +117,10 @@ jobs:
           password="$(openssl rand -hex 12)"
           echo "::add-mask::${password}"
           echo "password=${password}" >> "$GITHUB_OUTPUT"
-          cp disk_config/qcow2.toml "${RUNNER_TEMP}/smoke.toml"
+          # Bigger disk than the default: the rollback test stores a second
+          # copy of the OS image inside the VM.
+          sed 's/minsize = "20 GiB"/minsize = "40 GiB"/' disk_config/qcow2.toml > "${RUNNER_TEMP}/smoke.toml"
+          grep -q '40 GiB' "${RUNNER_TEMP}/smoke.toml"
           {
             echo
             echo '[[customizations.user]]'
@@ -143,10 +146,12 @@ jobs:
           sudo apt-get install -y -qq qemu-system-x86 ovmf python3-pexpect
           ls -l /dev/kvm
 
-      - name: Boot and run smoke tests
+      - name: Boot, smoke tests and forced-failure rollback test
         env:
           SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
-        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2
+        # --rollback: also push a deliberately broken update into the VM
+        # and confirm the system returns to the working version by itself.
+        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --rollback
 
       - name: Upload console log
         if: always()
