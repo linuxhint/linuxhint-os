@@ -1,0 +1,42 @@
+# One tip per line. Lines starting with # are ignored.
+Press the Windows key (called Meta on Linux) to open the app menu, then just start typing the name of an app.
+Press Alt+Space to open the search bar. It can start apps, find files and even do sums like 12*7.
+Press Ctrl+Alt+T to open a new terminal window.
+Press Meta+E to open Dolphin, the file manager. It is the LinuxHint OS version of File Explorer.
+Press Meta+L to lock the screen when you step away from your computer.
+Press Meta+D to show the desktop, and press it again to bring your windows back.
+Press Meta+V to see your clipboard history and paste something you copied earlier.
+Drag a window to the left or right edge of the screen, or press Meta+Left or Meta+Right, to make it fill half the screen.
+Press Meta+W to see all your open windows at once.
+Press Print Screen to take a screenshot. Meta+Shift+S lets you pick just part of the screen.
+Press Meta+. (full stop) to open the emoji picker.
+Press Ctrl+Esc to open System Monitor, the LinuxHint OS version of Task Manager.
+System Settings is the LinuxHint OS version of the Control Panel. Find it in the app menu.
+Discover is the app store. You can also install apps from the terminal with: lh install <app name>
+Not sure what an app is called? Try: lh search <word>, for example lh search photo
+Your personal folder is /home/<your name>. It is the same idea as C:\Users\<your name> on Windows.
+There are no drive letters like C: or D:. USB sticks and other drives show up in Dolphin's left panel under Devices.
+File names are case sensitive: Report.txt and report.txt are two different files.
+Files and folders whose name starts with a dot are hidden. Press Ctrl+H in Dolphin to show or hide them.
+Run lh status to see which version of LinuxHint OS you have and whether an update is waiting.
+Updates download in the background and are used the next time you restart. Your computer never restarts by itself.
+Something wrong after an update? Run lh restore to go back to the previous version.
+Run lh doctor for a quick health check of disk space, updates, internet and more.
+Run lh update to download the newest version of LinuxHint OS right now.
+Apps from Flathub run in their own sandbox, so a misbehaving app cannot damage the rest of the system.
+Want to try Ubuntu, Debian, Arch or Fedora? Run lh box ubuntu to open one inside a window, without changing your computer.
+Developers: lh dev sets up Homebrew, Podman and tools like kubectl and helm in one go.
+Press Tab in the terminal to finish a command or file name for you. Press it twice to see the choices.
+Press the Up arrow in the terminal to bring back commands you ran before. Ctrl+R searches through them.
+Press Ctrl+C in the terminal to stop the command that is running.
+To copy and paste in the terminal, use Ctrl+Shift+C and Ctrl+Shift+V.
+Type man followed by a command, for example man ls, to read its manual. Press q to leave it.
+The command pwd shows which folder you are in, ls lists what is in it, and cd <folder> moves into another one.
+Right-click the desktop and choose Configure Desktop and Wallpaper to change your background.
+Right-click the taskbar and choose Enter Edit Mode to move, add or remove things on it.
+Click the clock at the bottom right to see a calendar.
+PDF files open in Okular, which can also fill in forms and add notes to the page.
+Zip files open in Ark. Right-click a zip file in Dolphin and choose Extract to unpack it.
+Settings for printers are in System Settings under Printers. Most printers made since about 2010 work without installing anything.
+Press Ctrl+F1, Ctrl+F2 and so on to switch between virtual desktops, a handy way to keep work and personal windows apart.
+Do not want these tips? Run lh tip --off. Changed your mind? Run lh tip --on.

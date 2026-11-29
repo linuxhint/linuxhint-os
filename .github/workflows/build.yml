@@ -29,6 +29,23 @@ env:
   FEDORA_VERSION: "45"
 
 jobs:
+  checks:
+    name: Lint and unit tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Shell scripts
+        run: |
+          shellcheck build_files/*.sh system_files/usr/libexec/linuxhint/* \
+            system_files/usr/lib/greenboot/check/*/*.sh \
+            lh/lh lh/shell/linuxhint.sh lh/completions/lh.bash lh/tests/run.sh
+      - name: lh tests
+        run: |
+          podman run --rm -v "$PWD/lh:/lh:ro" quay.io/fedora/fedora:45 \
+            bash -c 'dnf5 install -y -q python3 >/dev/null 2>&1 && bash /lh/tests/run.sh' | tail -n 15
+
   build:
     name: Build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -112,7 +129,7 @@ jobs:
     name: Boot test (QEMU)
     # Gate: the image must boot to the desktop and pass smoke tests in a real
     # VM before it gets a public tag. A broken build never reaches users.
-    needs: build
+    needs: [build, checks]
     runs-on: ubuntu-26.04
     permissions:
       contents: read

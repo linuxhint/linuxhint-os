@@ -48,14 +48,18 @@ CHECKS = [
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
     ("Background updates are scheduled", "systemctl is-enabled -q bootc-fetch-apply-updates.timer"),
     ("Updates never restart the computer by themselves", "! systemctl show -p ExecStart bootc-fetch-apply-updates.service | grep -q -- --apply"),
-    ("Signature checking is enforced for OS updates", "timeout 120 bash -c 'until sudo bootc status --format=json | grep -q containerPolicy; do sleep 3; done'"),
+    ("Signature checking is enforced for OS updates", "timeout 60 bash -c 'until sudo bootc status --format=json | grep -q containerPolicy; do sleep 5; done' || { sudo journalctl -u linuxhint-enforce-signatures.service --no-pager -o cat | tail -n 25; sudo bootc status --format=json | head -c 600; false; }"),
+    ("Other registries still work (policy only restricts our image)", "podman pull -q quay.io/fedora/fedora-minimal:latest >/dev/null"),
     ("Network is up", "timeout 120 bash -c 'until curl -fsS -o /dev/null https://fedoraproject.org/static/hotspot.txt; do sleep 5; done'"),
     ("Unsigned LinuxHint image is refused", "IMG=$(sudo bootc status --format=json | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"spec\"][\"image\"][\"image\"])'); sudo podman pull \"$IMG\" 2>&1 | tee /dev/stderr | grep -qi 'signature'"),
 ]
 
 # Run only when the tool exists in the image (added in later phases).
 OPTIONAL_CHECKS = [
-    ("lh status works", "lh", "lh status"),
+    ("lh status works", "lh", "lh status && sudo lh status --json | python3 -c 'import json,sys; json.load(sys.stdin)'"),
+    ("lh doctor finds no failures", "lh", "sudo lh doctor"),
+    ("Unknown commands suggest lh install", "lh", "bash -ic 'surely-not-a-command-xyz' 2>&1 | grep -q 'lh install'"),
+    ("Distrobox is available for lh box", "lh", "command -v distrobox >/dev/null && lh box list >/dev/null"),
 ]
 
 
@@ -78,7 +82,17 @@ def run(vm, command, timeout=360):
     # matches the marker regex, only the real result does.
     vm.sendline(f"{command}; echo \"LH-RC=$?=END\"")
     vm.expect(r"LH-RC=(\d+)=END", timeout=timeout)
-    return int(vm.match.group(1)), vm.before
+    return int(vm.match.group(1)), clean(vm.before)
+
+
+# Terminal control sequences (shell integration marks, colours) and kernel
+# messages that land on the serial console between our output.
+NOISE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|^\[ *\d+\.\d+\] .*$", re.M)
+
+
+def clean(text):
+    text = NOISE.sub("", text or "").replace("\r", "")
+    return "\n".join(line for line in text.split("\n") if line.strip())
 
 
 QMP_SOCKET = "/tmp/lh-smoke-qmp.sock"

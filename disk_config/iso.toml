@@ -1,14 +1,25 @@
-# bootc-image-builder config for the installer ISO (Phase 5).
+# bootc-image-builder config for the installer ISO (--type anaconda-iso).
 # The installer asks the user to create their own account, so no user here.
+
+# Volume label of the ISO, also used by the boot menu to find the install
+# media. $arch is replaced by the builder.
+[customizations.iso]
+volume_id = "LinuxHint-OS-$arch"
 
 [customizations.installer.kickstart]
 contents = """
-%post
-# Make the installed system follow the published image for updates.
+%post --erroronfail
+# The builder points the installed system at the exact image the ISO was
+# built from. Always follow the stable channel instead, even when the ISO was
+# built from a test tag. Signature checking is switched on at first boot by
+# linuxhint-enforce-signatures.service.
 bootc switch --mutate-in-place --transport registry ghcr.io/linuxhint/linuxhint-os:stable
 %end
 """
 
+# The builder enables Users, Network, Storage and a few others itself.
+# Localization and Timezone are not in its list, so enable them here for the
+# language, keyboard and time zone screens.
 [customizations.installer.modules]
 enable = [
   "org.fedoraproject.Anaconda.Modules.Storage",

@@ -1,0 +1,1476 @@
+#!/usr/bin/env bash
+# lh: the LinuxHint OS helper.
+#
+# One friendly command for the everyday jobs on LinuxHint OS: updates,
+# going back to the previous version, installing apps, developer tools,
+# other Linux systems in a box, and a health check.
+#
+# Installed as /usr/bin/lh. See lh/README.md for how to test and extend it.
+set -euo pipefail
+
+LH_VERSION="0.1.0"
+
+LH_SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+LH_DIR="$(dirname "${LH_SELF}")"
+
+# Paths and settings that tests (and curious people) can override.
+LH_OS_RELEASE="${LH_OS_RELEASE:-/etc/os-release}"
+LH_CONFIG_DIR="${LH_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/linuxhint}"
+LH_ENV_DIR="${LH_ENV_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/environment.d}"
+LH_BREW_PREFIX="${LH_BREW_PREFIX:-/home/linuxbrew/.linuxbrew}"
+LH_BREW_INSTALLER_URL="${LH_BREW_INSTALLER_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}"
+LH_POWER_SUPPLY_DIR="${LH_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
+LH_NET_URL="${LH_NET_URL:-https://flathub.org}"
+LH_DISK_PATHS="${LH_DISK_PATHS:-/ /var/home}"
+LH_ARCH="${LH_ARCH:-$(uname -m)}"
+LH_EUID="${LH_EUID:-${EUID}}"
+LH_ISSUES_URL="https://github.com/linuxhint/linuxhint-os/issues"
+
+if [[ -z "${LH_TIPS_FILE:-}" ]]; then
+    if [[ -r /usr/share/linuxhint/tips.txt ]]; then
+        LH_TIPS_FILE=/usr/share/linuxhint/tips.txt
+    else
+        LH_TIPS_FILE="${LH_DIR}/tips.txt"
+    fi
+fi
+
+# Developer tools installed by `lh dev`. Edit this list to change the set.
+LH_DEV_FORMULAE=(kubectl helm kind k3d ansible terraform)
+# Where to look when a formula is not in Homebrew's main collection.
+# Terraform left it after its licence change and lives in HashiCorp's tap.
+declare -A LH_FORMULA_FALLBACK=(
+    [terraform]="hashicorp/tap/terraform"
+)
+
+# Containers used by `lh box`. Fully qualified so Podman never has to ask
+# which registry to use.
+declare -A LH_BOX_IMAGES=(
+    [ubuntu]="docker.io/library/ubuntu:26.04"
+    [debian]="docker.io/library/debian:stable"
+    [arch]="docker.io/library/archlinux:latest"
+    [fedora]="quay.io/fedora/fedora:latest"
+)
+declare -A LH_BOX_LABELS=(
+    [ubuntu]="Ubuntu 26.04 LTS"
+    [debian]="Debian (stable)"
+    [arch]="Arch Linux"
+    [fedora]="Fedora (latest)"
+)
+
+LH_COMMANDS=(help status update rollback restore install search remove dev box doctor lab tip version)
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-}" != "dumb" ]]; then
+    C_RESET=$'\e[0m'
+    C_BOLD=$'\e[1m'
+    C_DIM=$'\e[2m'
+    C_RED=$'\e[31m'
+    C_GREEN=$'\e[32m'
+    C_YELLOW=$'\e[33m'
+    C_BLUE=$'\e[34m'
+else
+    C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW="" C_BLUE=""
+fi
+
+say() { printf '%s\n' "$*"; }
+title() { printf '%s%s%s\n' "${C_BOLD}" "$*" "${C_RESET}"; }
+info() { printf '%s%s%s\n' "${C_BLUE}" "$*" "${C_RESET}"; }
+good() { printf '%s%s%s\n' "${C_GREEN}" "$*" "${C_RESET}"; }
+note() { printf '%s%s%s\n' "${C_YELLOW}" "$*" "${C_RESET}"; }
+hint() { printf '%s%s%s\n' "${C_DIM}" "$*" "${C_RESET}"; }
+cmd_text() { printf '%s%s%s' "${C_BOLD}" "$*" "${C_RESET}"; }
+
+# error MESSAGE [WHAT TO DO NEXT]
+error() {
+    printf '%sProblem:%s %s\n' "${C_RED}${C_BOLD}" "${C_RESET}" "$1" >&2
+    if [[ -n "${2:-}" ]]; then
+        printf '%s\n' "$2" >&2
+    fi
+}
+
+# die MESSAGE [WHAT TO DO NEXT] [EXIT CODE]
+die() {
+    error "$1" "${2:-}"
+    exit "${3:-1}"
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+has_terminal() {
+    [[ -n "${LH_ASSUME_TTY:-}" ]] || [[ -t 0 && -t 1 ]]
+}
+
+is_root() { [[ "${LH_EUID}" == "0" ]]; }
+
+# Ask a yes/no question. --yes answers for the user.
+confirm() {
+    if [[ "${OPT_YES}" == 1 ]]; then
+        return 0
+    fi
+    local reply=""
+    printf '%s [y/N] ' "$1"
+    if ! read -r reply; then
+        printf '\n'
+        return 1
+    fi
+    reply="${reply,,}"
+    [[ "${reply}" == "y" || "${reply}" == "yes" ]]
+}
+
+# Let the user pick from a numbered list. Prints the chosen index (0-based).
+# pick_number COUNT PROMPT
+pick_number() {
+    local count="$1" prompt="$2" reply=""
+    printf '%s ' "${prompt}" >&2
+    if ! read -r reply; then
+        printf '\n' >&2
+        return 1
+    fi
+    if [[ "${reply}" =~ ^[0-9]+$ ]] && ((reply >= 1 && reply <= count)); then
+        printf '%s\n' "$((reply - 1))"
+        return 0
+    fi
+    return 1
+}
+
+# Re-run this command with administrator rights when needed.
+become_root() {
+    if is_root; then
+        return 0
+    fi
+    if has_terminal && have sudo; then
+        hint "This needs administrator rights. You may be asked for your password."
+        exec sudo -- "${LH_SELF}" "$@"
+    elif have pkexec; then
+        exec pkexec "${LH_SELF}" "$@"
+    elif have sudo; then
+        exec sudo -- "${LH_SELF}" "$@"
+    fi
+    die "This needs administrator rights, and neither sudo nor pkexec is available." \
+        "Open a terminal and run: sudo lh $*"
+}
+
+# ---------------------------------------------------------------------------
+# System information
+# ---------------------------------------------------------------------------
+
+declare -A OS=()
+read_os_release() {
+    OS=()
+    [[ -r "${LH_OS_RELEASE}" ]] || return 0
+    local key value
+    while IFS='=' read -r key value; do
+        [[ "${key}" =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+        value="${value%\"}"
+        value="${value#\"}"
+        value="${value%\'}"
+        value="${value#\'}"
+        OS["${key}"]="${value}"
+    done <"${LH_OS_RELEASE}"
+}
+
+# Everything we need from `bootc status --format=json`, flattened.
+declare -A BS=()
+BS_OK=0
+BOOTC_PARSER='
+import json, sys
+
+def g(o, *path):
+    for k in path:
+        if not isinstance(o, dict):
+            return None
+        o = o.get(k)
+    return o
+
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if not isinstance(d, dict):
+    sys.exit(1)
+
+st = g(d, "status") or {}
+out = {}
+sig = g(d, "spec", "image", "signature")
+if isinstance(sig, dict):
+    sig = next(iter(sig), "other")
+out["signature"] = sig or ""
+out["spec_image"] = g(d, "spec", "image", "image") or ""
+queued = bool(g(st, "rollbackQueued")) or g(d, "spec", "bootOrder") == "rollback"
+out["rollback_queued"] = "1" if queued else "0"
+for slot in ("booted", "staged", "rollback"):
+    s = g(st, slot)
+    out[slot] = "1" if s else "0"
+    out[slot + "_image"] = g(s, "image", "image", "image") or ""
+    out[slot + "_version"] = g(s, "image", "version") or ""
+    out[slot + "_timestamp"] = g(s, "image", "timestamp") or ""
+out["cached_version"] = g(st, "booted", "cachedUpdate", "version") or ""
+for k, v in out.items():
+    print(k + "\t" + str(v).replace("\t", " ").replace("\n", " "))
+'
+
+# Returns 0 when bootc gave us a usable answer (booted version known).
+load_bootc_status() {
+    BS=()
+    BS_OK=0
+    have bootc || return 1
+    have python3 || return 1
+    local json parsed key value
+    if ! json="$(bootc status --format=json 2>/dev/null)"; then
+        return 1
+    fi
+    if ! parsed="$(printf '%s' "${json}" | python3 -c "${BOOTC_PARSER}" 2>/dev/null)"; then
+        return 1
+    fi
+    while IFS=$'\t' read -r key value; do
+        [[ -n "${key}" ]] && BS["${key}"]="${value}"
+    done <<<"${parsed}"
+    if [[ "${BS[booted]:-0}" == 1 ]]; then
+        BS_OK=1
+        return 0
+    fi
+    return 1
+}
+
+# "2026-11-29T02:09:08Z" -> "29 Nov 2026"
+nice_date() {
+    [[ -n "$1" ]] || return 0
+    date -d "$1" '+%-d %b %Y' 2>/dev/null || printf '%s' "$1"
+}
+
+# "45.20261129.7" plus a date, e.g. "45.20261129.7 (29 Nov 2026)"
+describe_version() {
+    local version="$1" stamp="$2" when
+    when="$(nice_date "${stamp}")"
+    if [[ -n "${version}" && -n "${when}" ]]; then
+        printf '%s (%s)' "${version}" "${when}"
+    elif [[ -n "${version}" ]]; then
+        printf '%s' "${version}"
+    elif [[ -n "${when}" ]]; then
+        printf 'from %s' "${when}"
+    else
+        printf 'unknown'
+    fi
+}
+
+brew_bin() {
+    if have brew; then
+        command -v brew
+    elif [[ -x "${LH_BREW_PREFIX}/bin/brew" ]]; then
+        printf '%s\n' "${LH_BREW_PREFIX}/bin/brew"
+    else
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# lh help / version / lab
+# ---------------------------------------------------------------------------
+
+cmd_help() {
+    title "lh: your LinuxHint OS helper"
+    say ""
+    say "Keeping your computer up to date"
+    say "  lh status            Show which version you have and if an update is waiting"
+    say "  lh update            Download the newest version (used after a restart)"
+    say "  lh restore           Go back to the previous version (also: lh rollback)"
+    say "  lh doctor            Check that everything is healthy"
+    say ""
+    say "Apps"
+    say "  lh install <app>     Find and install an app, for example: lh install firefox"
+    say "  lh search <app>      Look for an app without installing it"
+    say "  lh remove <app>      Uninstall an app"
+    say ""
+    say "For developers and learners"
+    say "  lh dev               Set up Homebrew, Podman and common developer tools"
+    say "  lh box <distro>      Open Ubuntu, Debian, Arch or Fedora in a box"
+    say "  lh lab               Hands-on Linux labs"
+    say ""
+    say "Other"
+    say "  lh tip               Show a helpful tip (lh tip --off to stop tips in new terminals)"
+    say "  lh version           Show the version of lh and of LinuxHint OS"
+    say ""
+    hint "Add --yes to skip questions. More help: https://linuxhint.com"
+}
+
+cmd_version() {
+    read_os_release
+    say "lh ${LH_VERSION}"
+    if [[ -n "${OS[PRETTY_NAME]:-}" ]]; then
+        say "${OS[PRETTY_NAME]}${OS[IMAGE_VERSION]:+, version ${OS[IMAGE_VERSION]}}"
+    fi
+}
+
+cmd_lab() {
+    title "LinuxHint labs"
+    say "Hands-on practice that runs safely on your own computer."
+    say ""
+    say "Coming soon:"
+    say "  * Linux Admin lab coming soon"
+    say "  * Terminal basics: files, folders and permissions"
+    say "  * Containers with Podman"
+    say "  * Your first Kubernetes cluster with kind"
+    say ""
+    say "Follow https://linuxhint.com for news and tutorials."
+}
+
+# ---------------------------------------------------------------------------
+# lh tip
+# ---------------------------------------------------------------------------
+
+cmd_tip() {
+    local marker="${LH_CONFIG_DIR}/no-tips"
+    if [[ "${OPT_OFF}" == 1 ]]; then
+        mkdir -p "${LH_CONFIG_DIR}"
+        : >"${marker}"
+        say "Tips are turned off for new terminals. Turn them back on with: lh tip --on"
+        return 0
+    fi
+    if [[ "${OPT_ON}" == 1 ]]; then
+        rm -f "${marker}"
+        say "Tips are turned on. You will see one in each new terminal."
+        return 0
+    fi
+    if [[ ! -r "${LH_TIPS_FILE}" ]]; then
+        die "The tips file is missing (${LH_TIPS_FILE})." \
+            "Run lh update to get a complete copy of LinuxHint OS."
+    fi
+    local -a tips=()
+    local line
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        [[ -z "${line}" || "${line}" == \#* ]] && continue
+        tips+=("${line}")
+    done <"${LH_TIPS_FILE}"
+    if ((${#tips[@]} == 0)); then
+        die "There are no tips in ${LH_TIPS_FILE}." "Run lh update to get a complete copy of LinuxHint OS."
+    fi
+    printf '%sTip:%s %s\n' "${C_BOLD}${C_GREEN}" "${C_RESET}" "${tips[RANDOM % ${#tips[@]}]}"
+}
+
+# ---------------------------------------------------------------------------
+# lh status
+# ---------------------------------------------------------------------------
+
+cmd_status() {
+    read_os_release
+    local loaded=0
+    if load_bootc_status; then
+        loaded=1
+    fi
+
+    local version="${OS[IMAGE_VERSION]:-}"
+    if [[ -z "${version}" || "${version}" == "dev" ]]; then
+        version="${BS[booted_version]:-${version}}"
+    fi
+    version="${version:-${OS[VERSION_ID]:-}}"
+    local image="${BS[booted_image]:-${BS[spec_image]:-}}"
+
+    if [[ "${OPT_JSON}" == 1 ]]; then
+        have python3 || die "python3 is needed for --json output." "Run lh status without --json."
+        python3 -c '
+import json, sys
+a = sys.argv[1:]
+loaded = a[5] == "1"
+def flag(v):
+    return (v == "1") if loaded else None
+print(json.dumps({
+    "name": a[0] or None,
+    "version": a[1] or None,
+    "image": a[2] or None,
+    "details_complete": loaded,
+    "update_downloaded": flag(a[3]),
+    "update_version": a[4] or None,
+    "previous_available": flag(a[6]),
+    "previous_version": a[7] or None,
+    "restore_at_next_restart": flag(a[8]),
+}, indent=2))
+' "${OS[PRETTY_NAME]:-}" "${version}" "${image}" \
+            "${BS[staged]:-0}" "${BS[staged_version]:-}" "${loaded}" \
+            "${BS[rollback]:-0}" "${BS[rollback_version]:-}" "${BS[rollback_queued]:-0}"
+        return 0
+    fi
+
+    title "${OS[PRETTY_NAME]:-LinuxHint OS}"
+    say "  Version:   ${version:-unknown}"
+    if [[ -n "${image}" ]]; then
+        say "  Source:    ${image}"
+    fi
+
+    if [[ "${loaded}" != 1 ]]; then
+        say ""
+        if is_root; then
+            note "Could not read the update details from the system."
+            say "Try again in a minute. If it keeps happening, run lh doctor."
+        else
+            note "Some details (waiting updates, previous version) need administrator rights."
+            say "To see them, run: $(cmd_text "sudo lh status")"
+        fi
+        return 0
+    fi
+
+    if [[ "${BS[staged]}" == 1 ]]; then
+        good "  Update:    Version $(describe_version "${BS[staged_version]}" "${BS[staged_timestamp]}") is downloaded."
+        say "             Restart your computer to start using it."
+    elif [[ -n "${BS[cached_version]:-}" ]]; then
+        note "  Update:    Version ${BS[cached_version]} is available."
+        say "             Run $(cmd_text "lh update") to download it."
+    else
+        say "  Update:    Nothing waiting. Run $(cmd_text "lh update") to check for a new version."
+    fi
+
+    if [[ "${BS[rollback_queued]}" == 1 ]]; then
+        note "  Previous:  Your computer will go back to the previous version at the next restart."
+    elif [[ "${BS[rollback]}" == 1 ]]; then
+        say "  Previous:  Version $(describe_version "${BS[rollback_version]}" "${BS[rollback_timestamp]}") is kept."
+        say "             If something is wrong, run $(cmd_text "lh restore") to go back to it."
+    else
+        say "  Previous:  None kept yet. One will be kept after your first update."
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# lh update
+# ---------------------------------------------------------------------------
+
+restart_now() {
+    say "Restarting now..."
+    systemctl reboot
+}
+
+cmd_update() {
+    have bootc || die "This computer cannot be updated with lh (bootc is missing)." \
+        "lh update only works on LinuxHint OS. If you are on LinuxHint OS, please report this at ${LH_ISSUES_URL}"
+    become_root "${ORIG_ARGS[@]}"
+
+    info "Checking for a new version of LinuxHint OS and downloading it."
+    say "This can take a few minutes. You can keep working while it runs."
+    say ""
+    if ! bootc upgrade; then
+        say ""
+        die "The update could not be downloaded. Your computer has not been changed." \
+            "Check your internet connection, then run lh update again. If it keeps failing, run lh doctor."
+    fi
+    say ""
+
+    if ! load_bootc_status; then
+        good "The download finished."
+        say "Restart your computer to start using the new version."
+        return 0
+    fi
+
+    if [[ "${BS[staged]}" == 1 ]]; then
+        good "Version $(describe_version "${BS[staged_version]}" "${BS[staged_timestamp]}") is ready."
+        say "It will be used the next time you restart. Your files and apps stay as they are."
+        if [[ "${OPT_RESTART}" == 1 ]]; then
+            restart_now
+        else
+            say "To restart now, save your work and run: $(cmd_text "lh update --restart")"
+        fi
+    else
+        good "You already have the newest version ($(describe_version "${BS[booted_version]}" "${BS[booted_timestamp]}"))."
+        if [[ "${OPT_RESTART}" == 1 ]]; then
+            say "No restart needed."
+        fi
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# lh rollback / lh restore
+# ---------------------------------------------------------------------------
+
+cmd_rollback() {
+    have bootc || die "Going back to a previous version is not possible here (bootc is missing)." \
+        "lh restore only works on LinuxHint OS. If you are on LinuxHint OS, please report this at ${LH_ISSUES_URL}"
+    become_root "${ORIG_ARGS[@]}"
+
+    if ! load_bootc_status; then
+        die "Could not read which versions are on this computer." \
+            "Try again in a minute. If it keeps happening, run lh doctor."
+    fi
+    if [[ "${BS[rollback_queued]}" == 1 ]]; then
+        note "Your computer is already set to go back to the previous version."
+        say "Restart your computer to finish."
+        return 0
+    fi
+    if [[ "${BS[rollback]}" != 1 ]]; then
+        say "There is no previous version to go back to yet."
+        say "One is kept automatically after each update, so this will be possible after your next update."
+        return 0
+    fi
+
+    local previous
+    previous="$(describe_version "${BS[rollback_version]}" "${BS[rollback_timestamp]}")"
+    say "Your computer will start the previous version, ${previous}, the next time it restarts. Your files and apps are not affected."
+    if [[ "${BS[staged]}" == 1 ]]; then
+        note "The update that is waiting for a restart will not be used."
+    fi
+    if ! confirm "Go back to the previous version?"; then
+        say "Nothing was changed."
+        return 0
+    fi
+    if ! bootc rollback; then
+        die "Could not switch to the previous version. Nothing was changed." \
+            "Run lh status to check, then try again. If it keeps failing, report it at ${LH_ISSUES_URL}"
+    fi
+    # A background update check before the restart would download and queue
+    # the newest version again, undoing this. Stopping the timer lasts only
+    # until the restart.
+    systemctl stop bootc-fetch-apply-updates.timer >/dev/null 2>&1 || true
+    good "Done. Restart your computer to use version ${previous}."
+}
+
+# ---------------------------------------------------------------------------
+# App search, install, remove
+# ---------------------------------------------------------------------------
+
+FH_NAMES=() FH_IDS=() FH_DESCS=() FH_STRONG=0
+BR_NAMES=() BR_STRONG=0
+
+is_strong_match() {
+    local term="${1,,}" name="${2,,}" id="${3,,}"
+    [[ "${name}" == "${term}" || "${id}" == "${term}" || "${id##*.}" == "${term}" || "${id##*/}" == "${term}" ]]
+}
+
+# Fill FH_* with Flathub matches, strong matches first.
+flathub_search() {
+    local term="$1" out name desc id remotes
+    FH_NAMES=() FH_IDS=() FH_DESCS=() FH_STRONG=0
+    have flatpak || return 0
+    out="$(flatpak search --columns=name,description,application,remotes "${term}" 2>/dev/null)" || return 0
+    local -a s_names=() s_ids=() s_descs=() w_names=() w_ids=() w_descs=()
+    local -A seen=()
+    while IFS=$'\t' read -r name desc id remotes; do
+        [[ -n "${id:-}" && ",${remotes:-}," == *,flathub,* ]] || continue
+        [[ -z "${seen[${id}]:-}" ]] || continue
+        seen["${id}"]=1
+        if is_strong_match "${term}" "${name}" "${id}"; then
+            s_names+=("${name}") s_ids+=("${id}") s_descs+=("${desc}")
+        else
+            w_names+=("${name}") w_ids+=("${id}") w_descs+=("${desc}")
+        fi
+    done <<<"${out}"
+    FH_STRONG=${#s_ids[@]}
+    FH_NAMES=("${s_names[@]}" "${w_names[@]}")
+    FH_IDS=("${s_ids[@]}" "${w_ids[@]}")
+    FH_DESCS=("${s_descs[@]}" "${w_descs[@]}")
+}
+
+# Fill BR_NAMES with Homebrew formula matches, exact match first.
+brew_search() {
+    local term="$1" brew out line
+    BR_NAMES=() BR_STRONG=0
+    brew="$(brew_bin)" || return 0
+    out="$("${brew}" search --formula "${term}" 2>/dev/null)" || return 0
+    local -a strong=() weak=()
+    while IFS= read -r line; do
+        [[ "${line}" =~ ^[A-Za-z0-9@._+/-]+$ ]] || continue
+        if is_strong_match "${term}" "${line}" "${line}"; then
+            strong+=("${line}")
+        else
+            weak+=("${line}")
+        fi
+    done <<<"${out}"
+    BR_STRONG=${#strong[@]}
+    BR_NAMES=("${strong[@]}" "${weak[@]}")
+}
+
+check_term() {
+    local term="$1" what="$2"
+    if [[ -z "${term}" ]]; then
+        die "Please say which app." "For example: lh ${what} firefox" 2
+    fi
+    if [[ "${term}" == -* || ! "${term}" =~ ^[A-Za-z0-9\ ._+@/-]+$ ]]; then
+        die "\"${term}\" is not a name lh can look for." \
+            "Use letters, numbers, spaces, dots or dashes. For example: lh ${what} firefox" 2
+    fi
+}
+
+print_flathub_list() {
+    local max="$1" i
+    for ((i = 0; i < ${#FH_IDS[@]} && i < max; i++)); do
+        printf '  %s%d)%s %s%s%s  %s%s%s\n' "${C_BOLD}" "$((i + 1))" "${C_RESET}" \
+            "${C_BOLD}" "${FH_NAMES[i]}" "${C_RESET}" "${C_DIM}" "${FH_IDS[i]}" "${C_RESET}"
+        if [[ -n "${FH_DESCS[i]}" ]]; then
+            printf '     %s\n' "${FH_DESCS[i]}"
+        fi
+    done
+}
+
+print_brew_list() {
+    local max="$1" i
+    for ((i = 0; i < ${#BR_NAMES[@]} && i < max; i++)); do
+        printf '  %s%d)%s %s\n' "${C_BOLD}" "$((i + 1))" "${C_RESET}" "${BR_NAMES[i]}"
+    done
+}
+
+no_brew_hint() {
+    say "Command-line tools come from Homebrew, which is not set up on this computer yet."
+    say "Run $(cmd_text "lh dev") to set it up, then try again."
+}
+
+cmd_search() {
+    local term="$*"
+    check_term "${term}" search
+    flathub_search "${term}"
+    if ((${#FH_IDS[@]} > 0)); then
+        title "Apps on Flathub (the app store):"
+        print_flathub_list 10
+        if ((${#FH_IDS[@]} > 10)); then
+            hint "  ...and $((${#FH_IDS[@]} - 10)) more. Try a more exact name."
+        fi
+    fi
+    local brew_found=0
+    if brew_bin >/dev/null; then
+        brew_search "${term}"
+        if ((${#BR_NAMES[@]} > 0)); then
+            brew_found=1
+            ((${#FH_IDS[@]} > 0)) && say ""
+            title "Command-line tools from Homebrew:"
+            print_brew_list 10
+        fi
+    fi
+    if ((${#FH_IDS[@]} == 0 && brew_found == 0)); then
+        say "Nothing called \"${term}\" was found."
+        say "Check the spelling, or try a shorter or more general word."
+        if ! brew_bin >/dev/null; then
+            say "If it is a command-line tool, run $(cmd_text "lh dev") first to set up Homebrew."
+        fi
+        return 1
+    fi
+    say ""
+    say "To install one, run: $(cmd_text "lh install <name>")"
+}
+
+install_flatpak_app() {
+    local id="$1" name="$2"
+    if flatpak info "${id}" >/dev/null 2>&1; then
+        good "${name} is already installed."
+        return 0
+    fi
+    info "Installing ${name} (${id}) from Flathub..."
+    if ! flatpak install -y flathub "${id}"; then
+        die "${name} could not be installed." \
+            "Check your internet connection and try again. If it keeps failing, report it at ${LH_ISSUES_URL}"
+    fi
+    good "${name} is installed. You can find it in the app menu."
+}
+
+install_brew_formula() {
+    local formula="$1" brew
+    brew="$(brew_bin)"
+    if "${brew}" list --formula --versions "${formula##*/}" >/dev/null 2>&1; then
+        good "${formula} is already installed."
+        return 0
+    fi
+    info "Installing ${formula} with Homebrew..."
+    if ! "${brew}" install "${formula}"; then
+        die "${formula} could not be installed." \
+            "Check your internet connection and try again. Run brew doctor if it keeps failing."
+    fi
+    good "${formula} is installed. Open a new terminal to use it."
+}
+
+cmd_install() {
+    local term="$*"
+    check_term "${term}" install
+    have flatpak || die "The app store (Flatpak) is not available on this computer." \
+        "Run lh doctor to see what is wrong, or report it at ${LH_ISSUES_URL}"
+
+    flathub_search "${term}"
+    local count=${#FH_IDS[@]} choice
+    if ((count > 0)); then
+        if [[ "${OPT_YES}" == 1 ]]; then
+            if ((FH_STRONG == 1)); then
+                install_flatpak_app "${FH_IDS[0]}" "${FH_NAMES[0]}"
+                return 0
+            fi
+            title "More than one app matches \"${term}\":"
+            print_flathub_list 5
+            die "lh could not tell which one you meant, so nothing was installed." \
+                "Run lh install ${term} without --yes to choose, or use the exact ID shown above." 1
+        fi
+        ((count > 5)) && count=5
+        title "Found on Flathub (the app store):"
+        print_flathub_list 5
+        if ! choice="$(pick_number "${count}" "Which one do you want to install? Type a number (1-${count}), or press Enter to cancel:")"; then
+            say "Nothing was installed."
+            return 0
+        fi
+        install_flatpak_app "${FH_IDS[choice]}" "${FH_NAMES[choice]}"
+        return 0
+    fi
+
+    if ! brew_bin >/dev/null; then
+        say "No app called \"${term}\" was found on Flathub."
+        no_brew_hint
+        return 1
+    fi
+    if is_root; then
+        die "No app called \"${term}\" was found on Flathub, and Homebrew does not run as administrator." \
+            "Run lh install ${term} again without sudo to look in Homebrew."
+    fi
+    brew_search "${term}"
+    count=${#BR_NAMES[@]}
+    if ((count == 0)); then
+        say "Nothing called \"${term}\" was found on Flathub or in Homebrew."
+        say "Check the spelling, or look for it with a more general word: lh search <word>"
+        return 1
+    fi
+    if [[ "${OPT_YES}" == 1 ]]; then
+        if ((BR_STRONG == 1)); then
+            install_brew_formula "${BR_NAMES[0]}"
+            return 0
+        fi
+        title "More than one Homebrew tool matches \"${term}\":"
+        print_brew_list 5
+        die "lh could not tell which one you meant, so nothing was installed." \
+            "Run lh install ${term} without --yes to choose."
+    fi
+    ((count > 5)) && count=5
+    say "Not found on Flathub, but Homebrew has these command-line tools:"
+    print_brew_list 5
+    if ! choice="$(pick_number "${count}" "Which one do you want to install? Type a number (1-${count}), or press Enter to cancel:")"; then
+        say "Nothing was installed."
+        return 0
+    fi
+    install_brew_formula "${BR_NAMES[choice]}"
+}
+
+cmd_remove() {
+    local term="$*"
+    check_term "${term}" remove
+
+    local -a s_names=() s_ids=() w_names=() w_ids=()
+    if have flatpak; then
+        local out name id lterm="${term,,}"
+        out="$(flatpak list --app --columns=name,application 2>/dev/null)" || out=""
+        while IFS=$'\t' read -r name id; do
+            [[ -n "${id:-}" ]] || continue
+            if is_strong_match "${term}" "${name}" "${id}"; then
+                s_names+=("${name}") s_ids+=("${id}")
+            elif [[ "${name,,}" == *"${lterm}"* || "${id,,}" == *"${lterm}"* ]]; then
+                w_names+=("${name}") w_ids+=("${id}")
+            fi
+        done <<<"${out}"
+    fi
+    if ((${#s_ids[@]} == 0)); then
+        s_names=("${w_names[@]}") s_ids=("${w_ids[@]}")
+    fi
+
+    local choice=0
+    if ((${#s_ids[@]} > 1)); then
+        if [[ "${OPT_YES}" == 1 ]]; then
+            FH_NAMES=("${s_names[@]}") FH_IDS=("${s_ids[@]}") FH_DESCS=()
+            for _ in "${s_ids[@]}"; do FH_DESCS+=(""); done
+            title "More than one installed app matches \"${term}\":"
+            print_flathub_list 5
+            die "lh could not tell which one you meant, so nothing was removed." \
+                "Run lh remove ${term} without --yes to choose."
+        fi
+        FH_NAMES=("${s_names[@]}") FH_IDS=("${s_ids[@]}") FH_DESCS=()
+        for _ in "${s_ids[@]}"; do FH_DESCS+=(""); done
+        local count=${#s_ids[@]}
+        ((count > 5)) && count=5
+        title "Installed apps matching \"${term}\":"
+        print_flathub_list 5
+        if ! choice="$(pick_number "${count}" "Which one do you want to remove? Type a number (1-${count}), or press Enter to cancel:")"; then
+            say "Nothing was removed."
+            return 0
+        fi
+    fi
+
+    if ((${#s_ids[@]} > 0)); then
+        local app_name="${s_names[choice]}" app_id="${s_ids[choice]}"
+        if ! confirm "Remove ${app_name} (${app_id})? Your settings for it are kept."; then
+            say "Nothing was removed."
+            return 0
+        fi
+        if ! flatpak uninstall -y "${app_id}"; then
+            die "${app_name} could not be removed." \
+                "Close the app if it is open and try again. If it keeps failing, report it at ${LH_ISSUES_URL}"
+        fi
+        good "${app_name} has been removed."
+        return 0
+    fi
+
+    local brew
+    if ! is_root && brew="$(brew_bin)" && "${brew}" list --formula --versions "${term}" >/dev/null 2>&1; then
+        if ! confirm "Remove the command-line tool ${term} (installed with Homebrew)?"; then
+            say "Nothing was removed."
+            return 0
+        fi
+        if ! "${brew}" uninstall "${term}"; then
+            die "${term} could not be removed." "Run brew doctor to see what is wrong."
+        fi
+        good "${term} has been removed."
+        return 0
+    fi
+
+    say "No installed app called \"${term}\" was found."
+    say "To see your apps, open the app menu, or run: flatpak list --app"
+    return 1
+}
+
+# ---------------------------------------------------------------------------
+# lh dev
+# ---------------------------------------------------------------------------
+
+DEV_FAILED=()
+
+step_line() {
+    # step_line STATE TEXT   (STATE: ok | todo | work | fail)
+    case "$1" in
+        ok) printf '  %s[x]%s %s\n' "${C_GREEN}" "${C_RESET}" "$2" ;;
+        todo) printf '  [ ] %s\n' "$2" ;;
+        work) printf '  %s[>]%s %s\n' "${C_BLUE}" "${C_RESET}" "$2" ;;
+        fail) printf '  %s[!]%s %s\n' "${C_RED}" "${C_RESET}" "$2" ;;
+    esac
+}
+
+docker_host_value() {
+    printf 'unix://%s/podman/podman.sock' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+}
+
+docker_env_file() {
+    printf '%s/50-linuxhint-docker.conf' "${LH_ENV_DIR}"
+}
+
+# The file uses ${XDG_RUNTIME_DIR} literally; systemd expands it at login.
+# shellcheck disable=SC2016
+DOCKER_ENV_LINE='DOCKER_HOST=unix://${XDG_RUNTIME_DIR}/podman/podman.sock'
+
+podman_socket_ready() {
+    local enabled
+    enabled="$(systemctl --user is-enabled podman.socket 2>/dev/null)" || true
+    [[ "${enabled}" == "enabled" ]] &&
+        systemctl --user is-active --quiet podman.socket 2>/dev/null &&
+        grep -qxF "${DOCKER_ENV_LINE}" "$(docker_env_file)" 2>/dev/null
+}
+
+formula_installed() {
+    local brew="$1" formula="$2"
+    "${brew}" list --formula --versions "${formula##*/}" >/dev/null 2>&1
+}
+
+dev_step_homebrew() {
+    if brew_bin >/dev/null; then
+        step_line ok "Homebrew (command-line tools) is set up"
+        return 0
+    fi
+    if [[ "${OPT_LIST}" == 1 ]]; then
+        step_line todo "Set up Homebrew in ${LH_BREW_PREFIX%/.linuxbrew}"
+        return 0
+    fi
+    step_line work "Setting up Homebrew in ${LH_BREW_PREFIX%/.linuxbrew}. This takes a few minutes."
+    local missing=()
+    have curl || missing+=(curl)
+    have git || missing+=(git)
+    if ((${#missing[@]} > 0)); then
+        step_line fail "Homebrew needs ${missing[*]}, which is missing"
+        DEV_FAILED+=("Homebrew (missing ${missing[*]})")
+        return 1
+    fi
+    # The installer needs administrator rights once, to create
+    # /home/linuxbrew. Ask for the password up front so it can run unattended.
+    if has_terminal && have sudo; then
+        hint "      Your password is needed once to create the Homebrew folder."
+        sudo -v || true
+    fi
+    local installer
+    installer="$(mktemp)"
+    if ! curl -fsSL "${LH_BREW_INSTALLER_URL}" -o "${installer}"; then
+        rm -f "${installer}"
+        step_line fail "Could not download the Homebrew installer"
+        DEV_FAILED+=("Homebrew (download failed, check your internet connection)")
+        return 1
+    fi
+    if ! NONINTERACTIVE=1 bash "${installer}"; then
+        rm -f "${installer}"
+        step_line fail "The Homebrew installer did not finish"
+        DEV_FAILED+=("Homebrew (installer failed, see the messages above)")
+        return 1
+    fi
+    rm -f "${installer}"
+    if ! brew_bin >/dev/null; then
+        step_line fail "Homebrew was installed but cannot be found in ${LH_BREW_PREFIX}"
+        DEV_FAILED+=("Homebrew (not found after install)")
+        return 1
+    fi
+    step_line ok "Homebrew is set up. Open a new terminal to use the brew command."
+}
+
+dev_step_podman() {
+    local env_file
+    env_file="$(docker_env_file)"
+    if podman_socket_ready; then
+        step_line ok "Podman socket is on (Docker tools can use Podman)"
+        return 0
+    fi
+    if [[ "${OPT_LIST}" == 1 ]]; then
+        step_line todo "Turn on the Podman socket so Docker tools work, and set DOCKER_HOST in ${env_file}"
+        return 0
+    fi
+    step_line work "Turning on the Podman socket"
+    if ! systemctl --user enable --now podman.socket; then
+        step_line fail "Could not turn on the Podman socket"
+        DEV_FAILED+=("Podman socket (try: systemctl --user enable --now podman.socket)")
+        return 1
+    fi
+    mkdir -p "${LH_ENV_DIR}"
+    printf '# Written by lh dev: lets Docker tools talk to Podman.\n%s\n' "${DOCKER_ENV_LINE}" >"${env_file}"
+    step_line ok "Podman socket is on. DOCKER_HOST is set for your next login."
+    say "      To use it in this terminal now, run:"
+    say "      export DOCKER_HOST=$(docker_host_value)"
+}
+
+dev_step_tools() {
+    local brew formula fallback
+    local -a missing=()
+    if ! brew="$(brew_bin)"; then
+        if [[ "${OPT_LIST}" == 1 ]]; then
+            step_line todo "Install developer tools: ${LH_DEV_FORMULAE[*]}"
+        else
+            step_line fail "Developer tools skipped, because Homebrew is not set up"
+            DEV_FAILED+=("Developer tools (needs Homebrew)")
+        fi
+        return 0
+    fi
+    for formula in "${LH_DEV_FORMULAE[@]}"; do
+        formula_installed "${brew}" "${formula}" || missing+=("${formula}")
+    done
+    if ((${#missing[@]} == 0)); then
+        step_line ok "Developer tools are installed: ${LH_DEV_FORMULAE[*]}"
+        return 0
+    fi
+    if [[ "${OPT_LIST}" == 1 ]]; then
+        step_line todo "Install developer tools: ${missing[*]}"
+        return 0
+    fi
+    step_line work "Installing developer tools: ${missing[*]}"
+    for formula in "${missing[@]}"; do
+        if "${brew}" install "${formula}"; then
+            step_line ok "${formula}"
+            continue
+        fi
+        fallback="${LH_FORMULA_FALLBACK[${formula}]:-}"
+        if [[ -n "${fallback}" ]] && "${brew}" install "${fallback}"; then
+            step_line ok "${formula} (from ${fallback%/*})"
+            continue
+        fi
+        step_line fail "${formula} could not be installed"
+        DEV_FAILED+=("${formula} (try later with: brew install ${fallback:-${formula}})")
+    done
+}
+
+cmd_dev() {
+    if is_root; then
+        die "lh dev sets things up for your own user, so it must not run as administrator." \
+            "Run it again without sudo: lh dev"
+    fi
+    if [[ "${OPT_LIST}" == 1 ]]; then
+        title "lh dev will do the following (steps marked [x] are already done):"
+    else
+        title "Setting up your developer environment"
+    fi
+    dev_step_homebrew || true
+    dev_step_podman || true
+    dev_step_tools || true
+
+    if [[ "${OPT_LIST}" == 1 ]]; then
+        say ""
+        say "Run $(cmd_text "lh dev") to do the steps that are not done yet."
+        return 0
+    fi
+    say ""
+    if ((${#DEV_FAILED[@]} > 0)); then
+        note "Some steps did not finish:"
+        local item
+        for item in "${DEV_FAILED[@]}"; do
+            say "  * ${item}"
+        done
+        say "Run lh dev again to retry. Steps that worked are skipped."
+        return 1
+    fi
+    good "Your developer environment is ready. Open a new terminal to start using it."
+}
+
+# ---------------------------------------------------------------------------
+# lh box
+# ---------------------------------------------------------------------------
+
+box_names() {
+    local out line name
+    out="$(distrobox list --no-color 2>/dev/null)" || return 0
+    while IFS= read -r line; do
+        [[ "${line}" == *"|"* ]] || continue
+        name="$(printf '%s' "${line}" | cut -d'|' -f2)"
+        name="${name#"${name%%[![:space:]]*}"}"
+        name="${name%"${name##*[![:space:]]}"}"
+        [[ -n "${name}" && "${name}" != "NAME" ]] && printf '%s\n' "${name}"
+    done <<<"${out}"
+}
+
+box_exists() {
+    local name
+    while IFS= read -r name; do
+        [[ "${name}" == "$1" ]] && return 0
+    done < <(box_names)
+    return 1
+}
+
+box_usage() {
+    say "A box is another Linux system (like Ubuntu) that runs inside LinuxHint OS and shares your home folder."
+    say ""
+    say "  lh box ubuntu         Open an Ubuntu box (created the first time)"
+    say "  lh box debian         Open a Debian box"
+    say "  lh box arch           Open an Arch Linux box"
+    say "  lh box fedora         Open a Fedora box"
+    say "  lh box list           Show your boxes"
+    say "  lh box remove <name>  Delete a box"
+}
+
+cmd_box() {
+    local sub="${1:-}"
+    have distrobox || die "Boxes need Distrobox, which is not installed on this computer." \
+        "Run lh update and restart to get the latest LinuxHint OS. If that does not help, report it at ${LH_ISSUES_URL}"
+
+    case "${sub}" in
+        "")
+            box_usage
+            return 0
+            ;;
+        list | ls)
+            distrobox list
+            return 0
+            ;;
+        remove | rm | delete)
+            local name="${2:-}"
+            [[ -n "${name}" ]] || die "Please say which box to delete." "For example: lh box remove ubuntu. See your boxes with: lh box list" 2
+            box_exists "${name}" || die "There is no box called \"${name}\"." "See your boxes with: lh box list"
+            if ! confirm "Delete the box \"${name}\"? Programs installed inside it are removed. Files in your home folder are kept."; then
+                say "Nothing was deleted."
+                return 0
+            fi
+            distrobox rm --force "${name}" || die "The box \"${name}\" could not be deleted." \
+                "Close any terminals that are using it and try again."
+            good "The box \"${name}\" has been deleted."
+            return 0
+            ;;
+    esac
+
+    local distro="${sub,,}"
+    [[ "${distro}" == "archlinux" ]] && distro="arch"
+    if [[ -z "${LH_BOX_IMAGES[${distro}]:-}" ]]; then
+        if box_exists "${sub}"; then
+            info "Opening the box \"${sub}\". Type exit to leave it."
+            exec distrobox enter "${sub}"
+        fi
+        error "\"${sub}\" is not a system lh knows how to set up." \
+            "Choose one of: ubuntu, debian, arch, fedora. For example: lh box ubuntu"
+        exit 2
+    fi
+    if [[ "${distro}" == "arch" && "${LH_ARCH}" != "x86_64" ]]; then
+        die "Arch Linux boxes only work on Intel and AMD computers, not on this one (${LH_ARCH})." \
+            "Try another system instead, for example: lh box fedora"
+    fi
+
+    say "A box is another Linux system that runs inside LinuxHint OS and shares your home folder."
+    if ! box_exists "${distro}"; then
+        info "Creating a ${LH_BOX_LABELS[${distro}]} box. The first time takes a few minutes."
+        if ! distrobox create --yes --name "${distro}" --image "${LH_BOX_IMAGES[${distro}]}"; then
+            die "The ${LH_BOX_LABELS[${distro}]} box could not be created." \
+                "Check your internet connection and try again. If it keeps failing, run lh doctor."
+        fi
+    fi
+    info "Opening the ${LH_BOX_LABELS[${distro}]} box. Type exit to leave it."
+    exec distrobox enter "${distro}"
+}
+
+# ---------------------------------------------------------------------------
+# lh doctor
+# ---------------------------------------------------------------------------
+
+DOC_FAILS=0 DOC_WARNS=0
+
+report() {
+    # report LEVEL MESSAGE [FIX]
+    local level="$1" msg="$2" fix="${3:-}" colour
+    case "${level}" in
+        PASS) colour="${C_GREEN}" ;;
+        WARN) colour="${C_YELLOW}"; DOC_WARNS=$((DOC_WARNS + 1)) ;;
+        FAIL) colour="${C_RED}"; DOC_FAILS=$((DOC_FAILS + 1)) ;;
+    esac
+    printf '%s%s%-4s%s  %s\n' "${colour}" "${C_BOLD}" "${level}" "${C_RESET}" "${msg}"
+    if [[ -n "${fix}" && "${level}" != "PASS" ]]; then
+        printf '      %sFix:%s %s\n' "${C_BOLD}" "${C_RESET}" "${fix}"
+    fi
+}
+
+check_disk() {
+    local path out dev size avail free label
+    local -A seen=()
+    for path in ${LH_DISK_PATHS}; do
+        [[ -e "${path}" ]] || continue
+        out="$(df -P -k "${path}" 2>/dev/null | tail -n 1)" || continue
+        read -r dev size _ avail _ <<<"${out}"
+        [[ "${size}" =~ ^[0-9]+$ && "${avail}" =~ ^[0-9]+$ && "${size}" -gt 0 ]] || continue
+        [[ -z "${seen[${dev}]:-}" ]] || continue
+        seen["${dev}"]=1
+        free=$((avail * 100 / size))
+        if [[ "${path}" == "/" ]]; then
+            label="system drive"
+        else
+            label="drive with your files (${path})"
+        fi
+        local gb=$((avail / 1024 / 1024))
+        if ((free < 5)); then
+            report FAIL "Disk space: only ${free}% free on the ${label} (${gb} GB)" \
+                "Empty the Trash, delete large files in Downloads, or remove apps you do not use (lh remove <app>). Updates need free space."
+        elif ((free < 15)); then
+            report WARN "Disk space: ${free}% free on the ${label} (${gb} GB)" \
+                "Empty the Trash and delete files you no longer need in Downloads."
+        else
+            report PASS "Disk space: ${free}% free on the ${label} (${gb} GB)"
+        fi
+    done
+}
+
+check_network() {
+    local code
+    if ! have curl; then
+        report WARN "Internet: could not test (curl is missing)" "Run lh update to repair your system."
+        return 0
+    fi
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "${LH_NET_URL}" 2>/dev/null)" || true
+    if [[ -n "${code}" && "${code}" != "000" ]]; then
+        report PASS "Internet: connected"
+    else
+        report WARN "Internet: cannot reach ${LH_NET_URL}" \
+            "Check Wi-Fi or the network cable (network icon at the bottom right of the screen). Updates and app installs need the internet."
+    fi
+}
+
+systemd_prop() {
+    # systemd_prop [--user] UNIT PROPERTY
+    local -a scope=()
+    if [[ "$1" == "--user" ]]; then
+        scope=(--user)
+        shift
+    fi
+    systemctl "${scope[@]}" show "$1" -p "$2" --value 2>/dev/null || true
+}
+
+check_updates() {
+    local load state last result epoch now days staged_note=""
+    if [[ "${BS_OK}" == 1 && "${BS[staged]}" == 1 ]]; then
+        staged_note=" An update is downloaded: restart to start using it."
+    fi
+    load="$(systemd_prop bootc-fetch-apply-updates.timer LoadState)"
+    if [[ "${load}" != "loaded" ]]; then
+        report WARN "Updates: automatic update checks are not set up.${staged_note}" \
+            "Run lh update now and then. Please report this at ${LH_ISSUES_URL}"
+        return 0
+    fi
+    state="$(systemd_prop bootc-fetch-apply-updates.timer ActiveState)"
+    if [[ "${state}" != "active" ]]; then
+        report WARN "Updates: automatic update checks are turned off.${staged_note}" \
+            "Turn them on with: sudo systemctl enable --now bootc-fetch-apply-updates.timer"
+        return 0
+    fi
+    last="$(systemd_prop bootc-fetch-apply-updates.timer LastTriggerUSec)"
+    result="$(systemd_prop bootc-fetch-apply-updates.service Result)"
+    if [[ -z "${last}" || "${last}" == "n/a" || "${last}" == "0" ]]; then
+        report PASS "Updates: automatic checks are on, the first one has not run yet.${staged_note}"
+        return 0
+    fi
+    if ! epoch="$(date -d "${last}" +%s 2>/dev/null)"; then
+        report PASS "Updates: last checked ${last}.${staged_note}"
+        return 0
+    fi
+    now="$(date +%s)"
+    days=$(((now - epoch) / 86400))
+    local when="today"
+    ((days == 1)) && when="yesterday"
+    ((days > 1)) && when="${days} days ago"
+    if [[ -n "${result}" && "${result}" != "success" ]]; then
+        report WARN "Updates: the last check (${when}) did not succeed.${staged_note}" \
+            "Make sure you are connected to the internet, then run: lh update"
+    elif ((days > 14)); then
+        report WARN "Updates: last checked ${when}.${staged_note}" "Run: lh update"
+    else
+        report PASS "Updates: last checked ${when}.${staged_note}"
+    fi
+}
+
+check_health() {
+    local load state result started
+    load="$(systemd_prop greenboot-healthcheck.service LoadState)"
+    if [[ "${load}" != "loaded" ]]; then
+        report WARN "Start-up check: not installed, so a broken update would not be undone automatically" \
+            "Run lh update and restart. If this stays, report it at ${LH_ISSUES_URL}"
+        return 0
+    fi
+    state="$(systemctl is-active greenboot-healthcheck.service 2>/dev/null)" || true
+    result="$(systemd_prop greenboot-healthcheck.service Result)"
+    started="$(systemd_prop greenboot-healthcheck.service ExecMainStartTimestamp)"
+    if [[ "${state}" == "active" ]]; then
+        report PASS "Start-up check: passed"
+    elif [[ "${state}" == "failed" || ( -n "${result}" && "${result}" != "success" ) ]]; then
+        report FAIL "Start-up check: failed on this start" \
+            "Restart your computer. If it keeps failing, run lh restore to go back to the previous version."
+    elif [[ -z "${started}" || "${started}" == "n/a" ]]; then
+        report WARN "Start-up check: has not run since this start" \
+            "Restart your computer. If this stays, report it at ${LH_ISSUES_URL}"
+    else
+        report PASS "Start-up check: passed"
+    fi
+}
+
+check_failed_units() {
+    local -a units=() user_units=()
+    local unit
+    while read -r unit _; do
+        [[ -n "${unit}" ]] && units+=("${unit}")
+    done < <(systemctl --failed --no-legend --plain 2>/dev/null || true)
+    while read -r unit _; do
+        [[ -n "${unit}" ]] && user_units+=("${unit}")
+    done < <(systemctl --user --failed --no-legend --plain 2>/dev/null || true)
+    local total=$((${#units[@]} + ${#user_units[@]}))
+    if ((total == 0)); then
+        report PASS "Background services: all running normally"
+        return 0
+    fi
+    local list="${units[*]} ${user_units[*]}"
+    list="${list# }"
+    list="${list% }"
+    report WARN "Background services: ${total} stopped with an error (${list})" \
+        "Restart your computer. If it happens again, see details with: systemctl status ${units[0]:-${user_units[0]}}"
+}
+
+check_flathub() {
+    if ! have flatpak; then
+        report FAIL "App store: Flatpak is missing" "Run lh update and restart. If this stays, report it at ${LH_ISSUES_URL}"
+        return 0
+    fi
+    local remotes
+    remotes="$(flatpak remotes --columns=name 2>/dev/null)" || remotes=""
+    if grep -qx 'flathub' <<<"${remotes}"; then
+        report PASS "App store: Flathub is set up"
+    else
+        report FAIL "App store: Flathub is not set up, so lh install cannot find apps" \
+            "Run: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo"
+    fi
+}
+
+check_signatures() {
+    if [[ "${BS_OK}" != 1 && -z "${BS[signature]:-}" ]]; then
+        if is_root; then
+            report WARN "Update safety: could not read the update settings" "Try again in a minute."
+        else
+            report WARN "Update safety: needs administrator rights to check" "Run: sudo lh doctor"
+        fi
+        return 0
+    fi
+    case "${BS[signature]:-}" in
+        containerPolicy)
+            report PASS "Update safety: only signed LinuxHint OS updates are accepted"
+            ;;
+        insecure)
+            report FAIL "Update safety: updates are not checked for a valid signature" \
+                "Run: sudo systemctl start linuxhint-enforce-signatures.service"
+            ;;
+        *)
+            report WARN "Update safety: signature checking is not turned on" \
+                "Run: sudo systemctl start linuxhint-enforce-signatures.service"
+            ;;
+    esac
+}
+
+read_number_file() {
+    local value=""
+    [[ -r "$1" ]] && read -r value <"$1" 2>/dev/null
+    [[ "${value}" =~ ^[0-9]+$ ]] && printf '%s' "${value}"
+}
+
+check_battery() {
+    local bat full design pct name
+    for bat in "${LH_POWER_SUPPLY_DIR}"/BAT*; do
+        [[ -d "${bat}" ]] || continue
+        name="${bat##*/}"
+        full="$(read_number_file "${bat}/energy_full")" || full=""
+        design="$(read_number_file "${bat}/energy_full_design")" || design=""
+        if [[ -z "${full}" || -z "${design}" ]]; then
+            full="$(read_number_file "${bat}/charge_full")" || full=""
+            design="$(read_number_file "${bat}/charge_full_design")" || design=""
+        fi
+        if [[ -z "${full}" || -z "${design}" || "${design}" == 0 ]]; then
+            report PASS "Battery ${name}: found (health not reported by this battery)"
+            continue
+        fi
+        pct=$((full * 100 / design))
+        if ((pct < 50)); then
+            report WARN "Battery ${name}: holds ${pct}% of its original charge" \
+                "The battery is worn. Keep the charger handy, and think about a replacement battery."
+        elif ((pct < 70)); then
+            report WARN "Battery ${name}: holds ${pct}% of its original charge" \
+                "Normal for an older laptop. Expect shorter battery life."
+        else
+            report PASS "Battery ${name}: holds ${pct}% of its original charge"
+        fi
+    done
+}
+
+check_time() {
+    local synced
+    if ! have timedatectl; then
+        return 0
+    fi
+    synced="$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" || synced=""
+    if [[ "${synced}" == "yes" ]]; then
+        report PASS "Clock: set automatically from the internet"
+    else
+        report WARN "Clock: not set from the internet, so it may be wrong" \
+            "Connect to the internet, then turn on automatic time: sudo timedatectl set-ntp true"
+    fi
+}
+
+cmd_doctor() {
+    load_bootc_status || true
+    title "Checking your computer"
+    check_disk
+    check_network
+    if have systemctl; then
+        check_updates
+        check_health
+        check_failed_units
+    fi
+    check_flathub
+    check_signatures
+    check_battery
+    check_time
+    say ""
+    if ((DOC_FAILS > 0)); then
+        note "${DOC_FAILS} problem(s) found. Follow the Fix lines above."
+        return 1
+    elif ((DOC_WARNS > 0)); then
+        say "No serious problems. ${DOC_WARNS} thing(s) could be better, see the Fix lines above."
+    else
+        good "Everything looks good."
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Unknown commands
+# ---------------------------------------------------------------------------
+
+distance() {
+    local a="$1" b="$2" i j cost la=${#1} lb=${#2}
+    local -a prev=() cur=()
+    for ((j = 0; j <= lb; j++)); do prev[j]=${j}; done
+    for ((i = 1; i <= la; i++)); do
+        cur=("${i}")
+        for ((j = 1; j <= lb; j++)); do
+            cost=1
+            [[ "${a:i-1:1}" == "${b:j-1:1}" ]] && cost=0
+            local del=$((prev[j] + 1)) ins=$((cur[j - 1] + 1)) sub=$((prev[j - 1] + cost))
+            local best=${del}
+            ((ins < best)) && best=${ins}
+            ((sub < best)) && best=${sub}
+            cur[j]=${best}
+        done
+        prev=("${cur[@]}")
+    done
+    printf '%s' "${prev[lb]}"
+}
+
+suggest_command() {
+    local typed="${1,,}" best="" best_d=99 c d
+    for c in "${LH_COMMANDS[@]}"; do
+        if [[ "${c}" == "${typed}"* && ${#typed} -ge 2 ]]; then
+            best="${c}"
+            break
+        fi
+        d="$(distance "${typed}" "${c}")"
+        if ((d < best_d)); then
+            best_d=${d}
+            best="${c}"
+        fi
+    done
+    if [[ "${best}" == "${typed}"* || best_d -le 3 ]]; then
+        printf '%s' "${best}"
+    fi
+}
+
+cmd_unknown() {
+    local suggestion
+    suggestion="$(suggest_command "$1")"
+    if [[ -n "${suggestion}" ]]; then
+        error "\"$1\" is not an lh command." "Did you mean: lh ${suggestion}? Run lh help to see all commands."
+    else
+        error "\"$1\" is not an lh command." "Run lh help to see all commands."
+    fi
+    exit 2
+}
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+OPT_YES=0 OPT_JSON=0 OPT_RESTART=0 OPT_LIST=0 OPT_ON=0 OPT_OFF=0 OPT_HELP=0
+ARGS=()
+ORIG_ARGS=("$@")
+
+parse_args() {
+    local arg
+    for arg in "$@"; do
+        case "${arg}" in
+            -y | --yes) OPT_YES=1 ;;
+            --json) OPT_JSON=1 ;;
+            --restart | --reboot) OPT_RESTART=1 ;;
+            --list) OPT_LIST=1 ;;
+            --on) OPT_ON=1 ;;
+            --off) OPT_OFF=1 ;;
+            -h | --help) OPT_HELP=1 ;;
+            --version) ARGS+=(version) ;;
+            -*)
+                die "\"${arg}\" is not an option lh knows." "Run lh help to see what lh can do." 2
+                ;;
+            *) ARGS+=("${arg}") ;;
+        esac
+    done
+}
+
+main() {
+    parse_args "$@"
+    if ((${#ARGS[@]} == 0)); then
+        cmd_help
+        return 0
+    fi
+    local command="${ARGS[0]}"
+    local -a rest=("${ARGS[@]:1}")
+    if [[ "${OPT_HELP}" == 1 ]]; then
+        cmd_help
+        return 0
+    fi
+    case "${command}" in
+        help) cmd_help ;;
+        status) cmd_status ;;
+        update | upgrade) cmd_update ;;
+        rollback | restore) cmd_rollback ;;
+        install) cmd_install "${rest[@]}" ;;
+        search) cmd_search "${rest[@]}" ;;
+        remove | uninstall) cmd_remove "${rest[@]}" ;;
+        dev) cmd_dev ;;
+        box) cmd_box "${rest[@]}" ;;
+        doctor) cmd_doctor ;;
+        lab | labs) cmd_lab ;;
+        tip | tips) cmd_tip ;;
+        version) cmd_version ;;
+        *) cmd_unknown "${command}" ;;
+    esac
+}
+
+main "$@"

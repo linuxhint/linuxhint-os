@@ -10,6 +10,7 @@ FROM scratch AS ctx
 COPY build_files /build_files
 COPY system_files /system_files
 COPY cosign.pub /cosign.pub
+COPY lh /lh
 
 # Base: official Fedora Kinoite (KDE Plasma 6, Wayland), multi-arch.
 # See docs/DECISIONS.md for why this base was chosen.
