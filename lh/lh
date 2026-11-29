@@ -21,7 +21,15 @@ LH_BREW_PREFIX="${LH_BREW_PREFIX:-/home/linuxbrew/.linuxbrew}"
 LH_BREW_INSTALLER_URL="${LH_BREW_INSTALLER_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}"
 LH_POWER_SUPPLY_DIR="${LH_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
 LH_NET_URL="${LH_NET_URL:-https://flathub.org}"
-LH_DISK_PATHS="${LH_DISK_PATHS:-/ /var/home}"
+# On an image-based system "/" is a read-only image that always looks full.
+# The real disk is mounted at /sysroot.
+if [[ -z "${LH_DISK_PATHS:-}" ]]; then
+    if [[ -e /run/ostree-booted && -d /sysroot ]]; then
+        LH_DISK_PATHS="/sysroot /var/home"
+    else
+        LH_DISK_PATHS="/ /var/home"
+    fi
+fi
 LH_ARCH="${LH_ARCH:-$(uname -m)}"
 LH_EUID="${LH_EUID:-${EUID}}"
 LH_ISSUES_URL="https://github.com/linuxhint/linuxhint-os/issues"
@@ -1120,7 +1128,7 @@ check_disk() {
         [[ -z "${seen[${dev}]:-}" ]] || continue
         seen["${dev}"]=1
         free=$((avail * 100 / size))
-        if [[ "${path}" == "/" ]]; then
+        if [[ "${path}" == "/" || "${path}" == "/sysroot" ]]; then
             label="system drive"
         else
             label="drive with your files (${path})"

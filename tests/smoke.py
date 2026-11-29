@@ -58,7 +58,7 @@ CHECKS = [
 OPTIONAL_CHECKS = [
     ("lh status works", "lh", "lh status && sudo lh status --json | python3 -c 'import json,sys; json.load(sys.stdin)'"),
     ("lh doctor finds no failures", "lh", "sudo lh doctor"),
-    ("Unknown commands suggest lh install", "lh", "bash -ic 'surely-not-a-command-xyz' 2>&1 | grep -q 'lh install'"),
+    ("Unknown commands suggest lh install", "lh", "script -qec 'bash -ic surely-not-a-command-xyz' /dev/null 2>&1 | grep -q 'lh install'"),
     ("Distrobox is available for lh box", "lh", "command -v distrobox >/dev/null && lh box list >/dev/null"),
 ]
 

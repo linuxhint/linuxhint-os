@@ -54,7 +54,7 @@ lh reads these overrides, mainly for the tests:
 | `LH_ENV_DIR` | `~/.config/environment.d` |
 | `LH_BREW_PREFIX` | `/home/linuxbrew/.linuxbrew` |
 | `LH_POWER_SUPPLY_DIR` | `/sys/class/power_supply` |
-| `LH_DISK_PATHS` | `/ /var/home` |
+| `LH_DISK_PATHS` | `/sysroot /var/home` on an image-based system, else `/ /var/home` |
 | `LH_NET_URL` | `https://flathub.org` |
 | `LH_ARCH` | `uname -m` |
 | `LH_EUID` | `$EUID` |
