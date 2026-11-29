@@ -148,13 +148,6 @@ def take_screenshots(vm, directory):
 
     shot("01-login-screen.png", 15)
 
-    # Show the first-boot wizard once (as on a PC with no account yet), then
-    # put things back.
-    run(vm, "sudo rm -f /etc/plasma-setup-done; sudo systemctl stop display-manager.service;"
-            " sudo systemctl start --no-block plasma-setup.service")
-    shot("01-first-boot-wizard.png", 30)
-    run(vm, "sudo systemctl stop plasma-setup.service; sudo pkill -u plasma-setup; sudo touch /etc/plasma-setup-done; true", timeout=120)
-
     # Works for both login managers Fedora KDE has shipped (same file format).
     autologin = "[Autologin]\\nUser=%s\\nSession=plasma\\n" % USER
     run(vm, "sudo mkdir -p /etc/sddm.conf.d /etc/plasmalogin.conf.d"
@@ -210,6 +203,13 @@ def take_screenshots(vm, directory):
 
     _, output = run(vm, "free -m | sed -n 2p; uptime")
     print(f"  memory and load with desktop running: {output.strip()}", flush=True)
+
+    # Last, because it takes over the screen: the first-boot wizard, as on a
+    # PC that has no account yet.
+    run(vm, "sudo rm -f /etc/plasma-setup-done; sudo systemctl stop display-manager.service;"
+            " sudo systemctl start --no-block plasma-setup.service")
+    shot("12-first-boot-wizard.png", 30)
+    run(vm, "sudo touch /etc/plasma-setup-done; sudo systemctl stop --no-block plasma-setup.service; true", timeout=120)
 
 
 def login(vm):

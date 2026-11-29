@@ -45,7 +45,7 @@ The pull requests are stacked: merge #1, then #2, #3, #4 in that order. #3 shows
 - The Updates window shows a question-mark icon and the App Store window title still says "Discover". Cosmetic.
 - Switching only the colours to dark keeps the light wallpaper until the layout is switched too.
 - The glowing boot splash was tested in an emulator and its files are checked at build time, but CI cannot photograph it (the test VM boots in text mode). First real look is your UTM boot.
-- The first screen of the first-boot account wizard says "Welcome to Plasma Desktop" on a plain background.
+- The first-boot account wizard now says "Welcome to LinuxHint OS" but still has a plain grey background. It only appears on a PC with no account yet.
 - Three "Fedora" themes are still listed in Settings because a Plasma package requires them.
 - `mcelog.service` fails in virtual machines. Harmless.
 - CI boot-tests x86_64 only; aarch64 is built and linted.
