@@ -44,6 +44,7 @@ CHECKS = [
     ("Flatpak works", "flatpak remotes >/dev/null"),
     ("Flathub is the app source", "timeout 180 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done' || { flatpak remotes --show-disabled; sudo journalctl -u linuxhint-flatpak-setup.service --no-pager -o cat | tail -n 20; false; }"),
     ("App search works", "sudo flatpak update --appstream -y >/dev/null 2>&1; timeout 240 bash -c 'until sudo flatpak search firefox 2>/dev/null | grep -qi firefox; do sleep 10; done'"),
+    ("First-boot wizard is skipped when an account exists", "test -e /etc/plasma-setup-done"),
     ("Printing service is available", "systemctl is-active -q cups.socket"),
     ("Printer and scanner drivers are installed", "rpm -q gutenprint hplip foomatic-db-ppds splix printer-driver-brlaser sane-airscan ipp-usb >/dev/null"),
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
@@ -145,7 +146,14 @@ def take_screenshots(vm, directory):
         run(vm, f"sleep {wait}")
         screenshot(os.path.join(directory, name))
 
-    shot("01-first-screen.png", 15)
+    shot("01-login-screen.png", 15)
+
+    # Show the first-boot wizard once (as on a PC with no account yet), then
+    # put things back.
+    run(vm, "sudo rm -f /etc/plasma-setup-done; sudo systemctl stop display-manager.service;"
+            " sudo systemctl start --no-block plasma-setup.service")
+    shot("01-first-boot-wizard.png", 30)
+    run(vm, "sudo systemctl stop plasma-setup.service; sudo pkill -u plasma-setup; sudo touch /etc/plasma-setup-done; true", timeout=120)
 
     # Works for both login managers Fedora KDE has shipped (same file format).
     autologin = "[Autologin]\\nUser=%s\\nSession=plasma\\n" % USER

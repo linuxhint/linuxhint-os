@@ -108,3 +108,12 @@ Short log of choices made and why. Newest at the bottom.
 - **Boot splash:** our own Plymouth theme, the logo on a dark background with the bulb softly glowing. Same animation between login and desktop.
 - **Installer ISO:** `anaconda-iso` with Fedora's repositories passed by `--force-repo`. The builder no longer falls back to Fedora's repositories for a renamed system.
 - **Old hardware:** classic printer and scanner drivers are in the image (see `build_files/40-hardware.sh`).
+
+## 2026-11-29: Video codecs: VLC from the App Store
+
+- Founder's decision: fine. H.264/H.265 playback comes from the VLC Flatpak (installed by the "Everyday" choice in Welcome); no codec packages are added to the image.
+
+## 2026-11-29: First-boot wizard
+
+- Plasma's account wizard is kept for PCs that arrive without an account. It is skipped when an account already exists (installer or prepared disk), so nobody is asked to create a second one.
+- This Plasma version hard-codes "Welcome to Plasma Desktop". The build replaces the product name in the wizard's compiled text and gives it our background. Newer Plasma drops the line, and the build step then does nothing.

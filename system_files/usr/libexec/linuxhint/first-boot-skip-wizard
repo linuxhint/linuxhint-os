@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The first-boot wizard creates the first account. When the installer (or a
+# prepared disk image) already made one, showing the wizard again would ask
+# the person to create a second account. Mark it as done in that case.
+set -euo pipefail
+
+FLAG=/etc/plasma-setup-done
+[[ -e "${FLAG}" ]] && exit 0
+
+if awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { found = 1 } END { exit !found }' /etc/passwd; then
+    touch "${FLAG}"
+    echo "An account already exists, skipping the first-boot wizard."
+fi
