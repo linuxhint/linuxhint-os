@@ -48,6 +48,26 @@ These steps were written from UTM 5 documentation and not yet clicked through on
 - [ ] Forced-failure rollback test (Phase 3)
 - [ ] Suspend / resume (real hardware only)
 
+## 4a. Forced-failure rollback test (Phase 3)
+
+CI runs this on every build (job "Boot test (QEMU)", lines starting `rollback:`). To see it yourself in a VM, in a terminal:
+
+```sh
+# 1. Make a broken update: the same OS plus a health check that always fails
+sudo bootc image copy-to-storage
+cat > /tmp/Containerfile.broken <<'EOT'
+FROM localhost/bootc
+RUN mkdir -p /etc/greenboot/check/required.d && printf '#!/bin/bash\nexit 1\n' > /etc/greenboot/check/required.d/00-forced-failure.sh && chmod 0755 /etc/greenboot/check/required.d/00-forced-failure.sh
+EOT
+sudo podman build -t localhost/lh-broken -f /tmp/Containerfile.broken /tmp
+
+# 2. Switch to it and restart
+sudo bootc switch --transport containers-storage localhost/lh-broken
+sudo systemctl reboot
+```
+
+Expected: the VM restarts by itself three more times, then stays up. Log in and run `sudo bootc status`. "Booted" is the original image and `localhost/lh-broken` is listed under "rollback". The copy needs about 10 GB free inside the VM.
+
 ## 5. The "non-Linux friend" test (Phase 4)
 
 To be written with the welcome flow: connect to Wi-Fi, install Spotify or VS Code, open a PDF, take a screenshot, copy a file from a USB drive, change the wallpaper, update the system. Anything they get stuck on is a bug.

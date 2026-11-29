@@ -69,9 +69,11 @@ iso tag="local":
         -v /var/lib/containers/storage:/var/lib/containers/storage \
         {{ bib }} --type anaconda-iso --rootfs btrfs --use-librepo=True {{ image }}:{{ tag }}
 
-# Lint shell scripts
+# Lint shell scripts and CI workflows (run before pushing)
 lint:
-    shellcheck build_files/*.sh
+    shellcheck build_files/*.sh system_files/usr/libexec/linuxhint/* system_files/usr/lib/greenboot/check/*/*.sh
+    actionlint -shellcheck= .github/workflows/*.yml
+    python3 -m py_compile tests/smoke.py ci/prune.py
 
 # Remove build output (only the output/ folder in this repo)
 clean:

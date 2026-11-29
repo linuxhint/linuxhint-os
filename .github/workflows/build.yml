@@ -117,7 +117,10 @@ jobs:
           password="$(openssl rand -hex 12)"
           echo "::add-mask::${password}"
           echo "password=${password}" >> "$GITHUB_OUTPUT"
-          cp disk_config/qcow2.toml "${RUNNER_TEMP}/smoke.toml"
+          # Bigger disk than the default: the rollback test stores a second
+          # copy of the OS image inside the VM.
+          sed 's/minsize = "20 GiB"/minsize = "40 GiB"/' disk_config/qcow2.toml > "${RUNNER_TEMP}/smoke.toml"
+          grep -q '40 GiB' "${RUNNER_TEMP}/smoke.toml"
           {
             echo
             echo '[[customizations.user]]'
@@ -143,10 +146,12 @@ jobs:
           sudo apt-get install -y -qq qemu-system-x86 ovmf python3-pexpect
           ls -l /dev/kvm
 
-      - name: Boot and run smoke tests
+      - name: Boot, smoke tests and forced-failure rollback test
         env:
           SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
-        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2
+        # --rollback: also push a deliberately broken update into the VM
+        # and confirm the system returns to the working version by itself.
+        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --rollback
 
       - name: Upload console log
         if: always()
@@ -175,34 +180,33 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Create multi-arch manifest
+      - uses: actions/checkout@v7
+
+      - name: Create multi-arch manifest (not yet public under its final tag)
         id: push
         run: |
+          # Assemble under a throwaway tag first. The real tags are only
+          # pointed at it after it is signed and the signature is verified,
+          # so users never see an unsigned image under `stable`.
           docker buildx imagetools create \
-            --tag "${IMAGE}:${STREAM}" \
-            --tag "${IMAGE}:${STREAM}-${DATE}" \
+            --tag "${IMAGE}:${STREAM}-${SHA}-unsigned" \
             "${IMAGE}:${STREAM}-${SHA}-amd64" \
             "${IMAGE}:${STREAM}-${SHA}-arm64"
-          docker buildx imagetools inspect "${IMAGE}:${STREAM}"
-          digest="$(docker buildx imagetools inspect "${IMAGE}:${STREAM}" --format '{{json .Manifest}}' | jq -r .digest)"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${STREAM}-${SHA}-unsigned" --format '{{json .Manifest}}' | jq -r .digest)"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "Published ${IMAGE}:${STREAM}@${digest}" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign image
+        id: sign
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ""
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
-            if [ "${STREAM}" = "stable" ]; then
-              echo "::error::SIGNING_SECRET is not set, stable images must be signed"
-              exit 1
-            fi
-            echo "::warning::SIGNING_SECRET is not set, ${STREAM} test image left unsigned"
-            exit 0
+            echo "::error::SIGNING_SECRET is not set. Installed systems only accept signed images, so nothing is published."
+            exit 1
           fi
           # Old bundle format so the signature can be verified by the
           # containers/image policy used by bootc on the installed system.
@@ -210,6 +214,58 @@ jobs:
           cosign sign -y --recursive \
             --new-bundle-format=false --use-signing-config=false \
             --key env://COSIGN_PRIVATE_KEY "${IMAGE}@${DIGEST}"
+
+      - name: Verify the signature the way an installed system does
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          # Same library (containers/image) and same policy shape that bootc
+          # uses on the installed system. If this pull is refused, updates
+          # would be refused too, so stop before tagging.
+          mkdir -p "${RUNNER_TEMP}/verify/registries.d"
+          cp system_files/etc/containers/registries.d/linuxhint-os.yaml "${RUNNER_TEMP}/verify/registries.d/"
+          cat > "${RUNNER_TEMP}/verify/policy.json" <<EOF
+          {
+            "default": [{"type": "reject"}],
+            "transports": {"docker": {"${IMAGE}": [{
+              "type": "sigstoreSigned",
+              "keyPath": "${PWD}/cosign.pub",
+              "signedIdentity": {"type": "matchRepository"}
+            }]}}
+          }
+          EOF
+          skopeo --version
+          skopeo --policy "${RUNNER_TEMP}/verify/policy.json" --registries.d "${RUNNER_TEMP}/verify/registries.d" \
+            copy "docker://${IMAGE}@${DIGEST}" "dir:${RUNNER_TEMP}/verify/image" > /dev/null
+          echo "Signed image accepted by containers/image policy."
+          rm -rf "${RUNNER_TEMP}/verify/image"
+
+          # And the policy must really be checking: with a different key the
+          # same pull has to be refused.
+          COSIGN_PASSWORD="" cosign generate-key-pair --output-key-prefix "${RUNNER_TEMP}/verify/wrong"
+          sed "s|${PWD}/cosign.pub|${RUNNER_TEMP}/verify/wrong.pub|" "${RUNNER_TEMP}/verify/policy.json" > "${RUNNER_TEMP}/verify/policy-wrong.json"
+          if skopeo --policy "${RUNNER_TEMP}/verify/policy-wrong.json" --registries.d "${RUNNER_TEMP}/verify/registries.d" \
+            copy "docker://${IMAGE}@${DIGEST}" "dir:${RUNNER_TEMP}/verify/image2" > /dev/null 2>&1; then
+            echo "::error::Image was accepted with the wrong key, signature policy is not effective"
+            exit 1
+          fi
+          echo "Wrong key correctly refused."
+          rm -rf "${RUNNER_TEMP}/verify"
+
+      - name: Publish tags
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          docker buildx imagetools create \
+            --tag "${IMAGE}:${STREAM}" \
+            --tag "${IMAGE}:${STREAM}-${DATE}" \
+            "${IMAGE}@${DIGEST}"
+          published="$(docker buildx imagetools inspect "${IMAGE}:${STREAM}" --format '{{json .Manifest}}' | jq -r .digest)"
+          if [ "${published}" != "${DIGEST}" ]; then
+            echo "::error::Published digest ${published} differs from signed digest ${DIGEST}"
+            exit 1
+          fi
+          echo "Published ${IMAGE}:${STREAM}@${DIGEST} (signed)" >> "$GITHUB_STEP_SUMMARY"
 
   qcow2:
     name: Test disk

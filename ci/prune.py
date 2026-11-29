@@ -33,7 +33,7 @@ API = f"/users/{OWNER}/packages/container/{PACKAGE}/versions"
 IMAGE = f"ghcr.io/{OWNER}/{PACKAGE}"
 NOW = dt.datetime.now(dt.timezone.utc)
 
-STAGING = re.compile(r"-[0-9a-f]{7}-(amd64|arm64)$")
+STAGING = re.compile(r"-[0-9a-f]{7}-(amd64|arm64|unsigned)$")
 DATED = re.compile(r"^stable-(\d{8})$")
 SIGNATURE = re.compile(r"^sha256-([0-9a-f]{64})\.(sig|att|sbom)$")
 

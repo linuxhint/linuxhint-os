@@ -1,0 +1,13 @@
+[Unit]
+Description=Only accept signed LinuxHint OS updates
+ConditionPathExists=/run/ostree-booted
+After=local-fs.target
+Before=bootc-fetch-apply-updates.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/linuxhint/enforce-signatures
+
+[Install]
+WantedBy=multi-user.target

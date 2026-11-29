@@ -65,3 +65,31 @@ Short log of choices made and why. Newest at the bottom.
 ## 2026-11-29: Installer ISO deferred to Phase 5
 
 - `anaconda-iso` fails with `requested repository not found: for distribution "linuxhint-45"`. Options to evaluate in Phase 5: give the builder a repository definition for our ID, try the `bootc-installer` ISO type, or build the ISO from an image variant that keeps `ID=fedora`.
+
+## 2026-11-29: Updates and rollback
+
+- **Updates:** bootc's own timer (`bootc-fetch-apply-updates.timer`), with a drop-in that runs `bootc upgrade` without `--apply`. Upstream's default restarts the machine after downloading, which is fine for servers and unacceptable on a desktop. The update is staged and used at the next restart.
+- **Health checks:** greenboot 0.16 (the Rust version made for bootc). On the restart after an update it gives the new version three boot attempts. If the required checks fail each time, the bootloader goes back to the previous version.
+- **We do not ship greenboot's default checks.** One of them fails the boot when DNS is unreachable. A laptop with no Wi-Fi would roll back a perfectly good update. Our required check is local only: the login screen service must come up and stay up. Network is a "wanted" check, which is logged but never causes a rollback.
+- **Signature checking is not enforced yet.** It needs signed images, which needs the `SIGNING_SECRET` secret. Enforcing it before that would stop test systems from updating.
+
+## 2026-11-29: Target user changed to people and small organisations leaving Windows
+
+- Talha's decision. The business idea is paid migrations plus a per-PC monthly fee, with the OS free. The original brief's audience (DevOps learners) becomes secondary.
+- Technical base is unchanged: Fedora Kinoite, KDE, bootc. "Unbreakable" and "familiar" matter even more for office users.
+- Phase 4 priorities shift toward the Windows-style layout, default office apps, the welcome flow and a guided Windows-app installer built on Wine/Bottles, with `lh` as an extra.
+- Windows apps are x86 programs, so that feature has to be tested on the x86_64 AMD PC, not the Apple Silicon Mac.
+
+## 2026-11-29: Old hardware is a requirement
+
+- Talha's requirement: support as much old hardware as possible, especially printers and scanners. Offices keep peripherals for a decade, and "my printer stopped working" ends a migration.
+- Plan for Phase 4 (not built yet):
+  - **Printers:** keep driverless printing (IPP Everywhere / AirPrint, covers most printers made since about 2010) and add the classic driver packs for older models: Gutenprint, HPLIP (HP), foomatic and its database, SpliX (Samsung/Xerox lasers), brlaser (Brother lasers), Epson ESC/P-R, ptouch (label printers), plus `ipp-usb` for USB printers that speak IPP.
+  - **Scanners:** SANE backends, `sane-airscan` for driverless network and USB scanners, HPLIP for HP all-in-ones, and a simple scanning app.
+  - **PCs:** all firmware packages, both Wi-Fi back ends, and a check that the desktop is usable on 4 GB RAM.
+  - A `docs/HARDWARE.md` list of what was really tested, and a place for users to report models.
+- Known limits, to be honest with customers about:
+  - Fedora needs a 64-bit x86 CPU (x86_64). 32-bit-only PCs (roughly before 2007) cannot run it.
+  - A few printers and scanners only have a closed Windows driver from the maker (some Canon and cheap "GDI" models). Nothing open can drive those; the migration survey must flag them before the switch.
+  - Very old NVIDIA graphics cards only get the basic open driver.
+- Package names above are from memory and must be checked against Fedora 45 when the work starts.

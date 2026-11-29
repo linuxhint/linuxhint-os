@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Make bootc verify signatures for OS updates.
+#
+# Disk images and installers set the system up to follow our image without
+# signature checking. This switches the update source to "signed only"
+# without downloading anything. It only touches systems that follow the
+# official LinuxHint OS image from the registry.
+set -euo pipefail
+
+read -r transport image signature < <(
+    bootc status --format=json | python3 -c '
+import json, sys
+spec = (json.load(sys.stdin).get("spec") or {}).get("image") or {}
+signature = spec.get("signature")
+if not isinstance(signature, str):
+    signature = "other" if signature else "none"
+print(spec.get("transport", "none"), spec.get("image", "none"), signature)
+'
+)
+
+if [[ "${transport}" != "registry" || "${image}" != ghcr.io/linuxhint/linuxhint-os* ]]; then
+    echo "Not following the official LinuxHint OS image (${transport} ${image}), leaving as is."
+    exit 0
+fi
+
+if [[ "${signature}" == "containerPolicy" ]]; then
+    echo "Signature checking is already enforced for ${image}."
+    exit 0
+fi
+
+echo "Enforcing signature checking for ${image} (was: ${signature})."
+bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry "${image}"
