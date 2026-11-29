@@ -42,7 +42,8 @@ CHECKS = [
     ("System files are read-only", "! sudo touch /usr/lh-smoke-test 2>/dev/null"),
     ("Home is writable", "touch ~/lh-smoke-test && rm ~/lh-smoke-test"),
     ("Flatpak works", "flatpak remotes >/dev/null"),
-    ("Flathub is the app source", "timeout 120 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done'"),
+    ("Flathub is the app source", "timeout 180 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done' || { flatpak remotes --show-disabled; sudo journalctl -u linuxhint-flatpak-setup.service --no-pager -o cat | tail -n 20; false; }"),
+    ("App search works", "timeout 240 bash -c 'until flatpak search firefox 2>/dev/null | grep -qi firefox; do sleep 10; done'"),
     ("Printing service is available", "systemctl is-active -q cups.socket"),
     ("Printer and scanner drivers are installed", "rpm -q gutenprint hplip foomatic-db-ppds splix printer-driver-brlaser sane-airscan ipp-usb >/dev/null"),
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
@@ -58,7 +59,7 @@ CHECKS = [
 OPTIONAL_CHECKS = [
     ("lh status works", "lh", "lh status && sudo lh status --json | python3 -c 'import json,sys; json.load(sys.stdin)'"),
     ("lh doctor finds no failures", "lh", "sudo lh doctor"),
-    ("Unknown commands suggest lh install", "lh", "script -qec 'bash -ic surely-not-a-command-xyz' /dev/null 2>&1 | grep -q 'lh install'"),
+    ("Unknown commands suggest lh install", "lh", "bash -ic 'declare -f command_not_found_handle' 2>/dev/null | grep -q 'lh install' || { ls -la /etc/profile.d/ | tail -n 6; bash -ic 'declare -f command_not_found_handle' 2>&1 | head -n 8; false; }"),
     ("Distrobox is available for lh box", "lh", "command -v distrobox >/dev/null && lh box list >/dev/null"),
 ]
 

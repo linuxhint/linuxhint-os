@@ -1,13 +1,17 @@
 [Unit]
 Description=Set up the app source (Flathub)
 ConditionPathExists=/run/ostree-booted
-After=local-fs.target
-Before=display-manager.service
+After=local-fs.target network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/linuxhint/flatpak-setup
+# Not being online at start-up is normal for a laptop: try again later
+# instead of staying failed.
+Restart=on-failure
+RestartSec=5min
 
 [Install]
 WantedBy=multi-user.target
