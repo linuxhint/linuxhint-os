@@ -49,17 +49,19 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${TOKEN}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman pull "${IMAGE}:${{ inputs.tag }}"
+          auth="${RUNNER_TEMP}/registry-auth.json"
+          echo "${TOKEN}" | sudo podman login --authfile "${auth}" ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman pull --authfile "${auth}" "${IMAGE}:${{ inputs.tag }}"
           # The build pulls the image once more, into the live system's own
           # storage, where the installer reads it from. Pass the login along.
           sudo podman build \
             --cap-add sys_admin \
             --security-opt label=disable \
-            -v /run/containers/0/auth.json:/run/containers/0/auth.json:ro \
+            -v "${auth}:/run/containers/0/auth.json:ro" \
             --build-arg "PAYLOAD=${IMAGE}:${{ inputs.tag }}" \
             --tag localhost/linuxhint-os-live:latest \
             -f live/Containerfile live
+          sudo rm -f "${auth}"
           df -h /
 
       - name: Build the ISO
