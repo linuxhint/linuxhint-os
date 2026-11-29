@@ -155,10 +155,14 @@ def login(vm):
     vm.expect(r"[$#] ")
     vm.sendline("stty -echo cols 250; export TERM=dumb; bind 'set enable-bracketed-paste off' 2>/dev/null")
     vm.expect(r"[$#] ")
-    # Cache sudo credentials once so later checks can use sudo.
-    vm.sendline("sudo -v")
-    vm.expect("password")
-    vm.sendline(PASSWORD)
+    # Let the test user use sudo without a password for the rest of the run
+    # (the run is longer than sudo's five-minute memory). Test VM only.
+    vm.sendline("sudo -n true 2>/dev/null && echo SUDO-READY || sudo -v")
+    if vm.expect(["SUDO-READY", "password"]) == 1:
+        vm.sendline(PASSWORD)
+        vm.expect(r"[$#] ")
+        vm.sendline(f"echo '{USER} ALL=(ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/90-smoke-test >/dev/null; echo SUDO-READY")
+        vm.expect("SUDO-READY")
     vm.expect(r"[$#] ")
 
 
