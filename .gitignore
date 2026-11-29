@@ -9,3 +9,7 @@ output/
 *.qcow2
 *.iso
 *.raw
+
+# Python cache
+__pycache__/
+*.pyc
