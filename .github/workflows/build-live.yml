@@ -24,14 +24,23 @@ on:
       arch:
         type: string
         required: true
+  # Quick tries while working on live/: push a branch named
+  # try-live/<image tag> and both ISOs are built from that published image.
+  push:
+    branches: ["try-live/**"]
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/linuxhint-os
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   live:
-    name: live ISO (${{ inputs.arch }})
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    name: live ISO (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch && format('["{0}"]', inputs.arch) || '["amd64","arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
     permissions:
       contents: read
       packages: read
@@ -45,20 +54,23 @@ jobs:
           sudo docker system prune -af || true
           df -h /
 
+      - name: Image tag
+        run: echo "TAG=${TAG#try-live/}" >> "$GITHUB_ENV"
+
       - name: Build the live system
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           auth="${RUNNER_TEMP}/registry-auth.json"
           echo "${TOKEN}" | sudo podman login --authfile "${auth}" ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman pull --authfile "${auth}" "${IMAGE}:${{ inputs.tag }}"
+          sudo podman pull --authfile "${auth}" "${IMAGE}:${TAG}"
           # The build pulls the image once more, into the live system's own
           # storage, where the installer reads it from. Pass the login along.
           sudo podman build \
             --cap-add sys_admin \
             --security-opt label=disable \
             -v "${auth}:/run/containers/0/auth.json:ro" \
-            --build-arg "PAYLOAD=${IMAGE}:${{ inputs.tag }}" \
+            --build-arg "PAYLOAD=${IMAGE}:${TAG}" \
             --tag localhost/linuxhint-os-live:latest \
             -f live/Containerfile live
           sudo rm -f "${auth}"
@@ -75,14 +87,14 @@ jobs:
         env:
           ISO: ${{ steps.iso.outputs.iso-dest }}
         run: |
-          name="linuxhint-os-live-${{ inputs.tag }}-${{ inputs.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
+          name="linuxhint-os-live-${TAG}-${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
           mkdir dist
           mv "${ISO}" "dist/${name}.iso"
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && ls -lh)
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
       - name: Boot the ISO and photograph it
-        if: inputs.arch == 'amd64'
+        if: matrix.arch == 'amd64'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf python3-pexpect
@@ -90,9 +102,9 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" live-screenshots
 
       - uses: actions/upload-artifact@v7
-        if: always() && inputs.arch == 'amd64'
+        if: always() && matrix.arch == 'amd64'
         with:
-          name: live-screenshots-${{ inputs.tag }}
+          name: live-screenshots-${{ env.TAG }}
           path: live-screenshots/
           if-no-files-found: warn
           retention-days: 7
