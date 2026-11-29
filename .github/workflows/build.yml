@@ -92,6 +92,15 @@ jobs:
           grep -qx 'NAME="LinuxHint OS"' os-release
           grep -qx 'ID=linuxhint' os-release
           grep -qx 'ID_LIKE=fedora' os-release
+          podman run --rm "${IMAGE}:build" rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' | sort > "packages-${{ matrix.arch }}.txt"
+          wc -l "packages-${{ matrix.arch }}.txt"
+
+      - name: Upload package list
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}
+          path: packages-${{ matrix.arch }}.txt
+          retention-days: 14
 
       - name: Push per-arch image
         run: |
@@ -151,7 +160,16 @@ jobs:
           SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
         # --rollback: also push a deliberately broken update into the VM
         # and confirm the system returns to the working version by itself.
-        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --rollback
+        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --screenshots screenshots --rollback
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload console log
         if: always()

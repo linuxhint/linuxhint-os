@@ -11,13 +11,18 @@ Add --rollback to also run the forced-failure test: build a deliberately
 broken update inside the VM, switch to it, restart, and confirm the system
 returns to the working version by itself.
 
+Add --screenshots DIR to save PNG screenshots of the login screen and of
+the desktop (the test user is logged in automatically for that).
+
 Exit code 0 means every check passed. The full console log is written to
 smoke-console.log.
 """
 import glob
+import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 
@@ -37,6 +42,9 @@ CHECKS = [
     ("System files are read-only", "! sudo touch /usr/lh-smoke-test 2>/dev/null"),
     ("Home is writable", "touch ~/lh-smoke-test && rm ~/lh-smoke-test"),
     ("Flatpak works", "flatpak remotes >/dev/null"),
+    ("Flathub is the app source", "timeout 120 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done'"),
+    ("Printing service is available", "systemctl is-active -q cups.socket"),
+    ("Printer and scanner drivers are installed", "rpm -q gutenprint hplip foomatic-db-ppds splix printer-driver-brlaser sane-airscan ipp-usb >/dev/null"),
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
     ("Background updates are scheduled", "systemctl is-enabled -q bootc-fetch-apply-updates.timer"),
     ("Updates never restart the computer by themselves", "! systemctl show -p ExecStart bootc-fetch-apply-updates.service | grep -q -- --apply"),
@@ -71,6 +79,58 @@ def run(vm, command, timeout=360):
     vm.sendline(f"{command}; echo \"LH-RC=$?=END\"")
     vm.expect(r"LH-RC=(\d+)=END", timeout=timeout)
     return int(vm.match.group(1)), vm.before
+
+
+QMP_SOCKET = "/tmp/lh-smoke-qmp.sock"
+
+
+def screenshot(path):
+    """Save what is on the VM's screen as a PNG (via the QEMU monitor)."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as monitor:
+            monitor.settimeout(30)
+            monitor.connect(QMP_SOCKET)
+            stream = monitor.makefile("rw")
+            stream.readline()  # greeting
+            for command in (
+                {"execute": "qmp_capabilities"},
+                {"execute": "screendump", "arguments": {"filename": os.path.abspath(path), "format": "png"}},
+            ):
+                stream.write(json.dumps(command) + "\n")
+                stream.flush()
+                while True:
+                    reply = json.loads(stream.readline())
+                    if "return" in reply or "error" in reply:
+                        break
+                if "error" in reply:
+                    print(f"  screenshot failed: {reply['error']}", flush=True)
+                    return False
+        print(f"  screenshot saved: {path}", flush=True)
+        return True
+    except (OSError, ValueError) as error:
+        print(f"  screenshot failed: {error}", flush=True)
+        return False
+
+
+def take_screenshots(vm, directory):
+    """Login screen first, then log the test user in automatically and
+    capture the desktop. Informational: never fails the run."""
+    os.makedirs(directory, exist_ok=True)
+    run(vm, "sleep 15")
+    screenshot(os.path.join(directory, "01-login-screen.png"))
+
+    # Works for both login managers Fedora KDE has shipped (same file format).
+    autologin = "[Autologin]\\nUser=%s\\nSession=plasma\\n" % USER
+    run(vm, "sudo mkdir -p /etc/sddm.conf.d /etc/plasmalogin.conf.d"
+            f" && printf '{autologin}' | sudo tee /etc/sddm.conf.d/90-test-autologin.conf /etc/plasmalogin.conf.d/90-test-autologin.conf >/dev/null")
+    _, output = run(vm, "systemctl show -p Id --value display-manager.service; sudo systemctl restart display-manager.service")
+    print(f"  login manager: {output.strip().splitlines()[0] if output.strip() else 'unknown'}", flush=True)
+    rc, _ = run(vm, f"timeout 180 bash -c 'until pgrep -u {USER} -x plasmashell >/dev/null; do sleep 3; done'", timeout=240)
+    print(f"{'PASS' if rc == 0 else 'WARN'}  desktop session started for screenshots", flush=True)
+    run(vm, "sleep 45")
+    screenshot(os.path.join(directory, "02-desktop.png"))
+    _, output = run(vm, "free -m | sed -n 2p; uptime")
+    print(f"  memory and load with desktop running: {output.strip()}", flush=True)
 
 
 def login(vm):
@@ -167,7 +227,7 @@ def shell_quote(text):
 
 
 def main():
-    disk = [a for a in sys.argv[1:] if not a.startswith('--')][0]
+    disk = sys.argv[1]
     code, vars_template = firmware()
     workdir = tempfile.mkdtemp(prefix="lh-smoke-")
     variables = os.path.join(workdir, "vars.fd")
@@ -187,7 +247,10 @@ def main():
         "-display", "none",
         "-monitor", "none",
         "-serial", "stdio",
+        "-qmp", f"unix:{QMP_SOCKET},server=on,wait=off",
     ]
+    if os.path.exists(QMP_SOCKET):
+        os.remove(QMP_SOCKET)
     log = open("smoke-console.log", "w", encoding="utf-8", errors="replace")
     vm = pexpect.spawn(qemu[0], qemu[1:], encoding="utf-8", codec_errors="replace", timeout=120)
     vm.logfile_read = log
@@ -218,6 +281,9 @@ def main():
         # Informational only: units that failed during boot.
         _, output = run(vm, "systemctl --failed --no-legend --plain | cat")
         print("Failed units (informational):", output.strip() or "none", flush=True)
+
+        if "--screenshots" in sys.argv:
+            take_screenshots(vm, sys.argv[sys.argv.index("--screenshots") + 1])
 
         if "--rollback" in sys.argv and not failed:
             failed.extend(rollback_test(vm))
