@@ -93,6 +93,13 @@ jobs:
       - name: Build image (includes bootc container lint)
         run: |
           podman --version
+          # Pull the base image first, with retries: a dropped connection
+          # should not fail the build.
+          for attempt in 1 2 3 4; do
+            podman pull "quay.io/fedora/fedora-kinoite:${FEDORA_VERSION}" && break
+            echo "Pull failed (attempt ${attempt}), retrying in 30s"
+            sleep 30
+          done
           podman build \
             --pull=newer \
             --build-arg FEDORA_VERSION="${FEDORA_VERSION}" \
