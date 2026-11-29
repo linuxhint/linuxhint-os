@@ -20,6 +20,7 @@ import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ.setdefault("SMOKE_PASSWORD", "unused")  # smoke.py wants one; nothing logs in here
 import smoke  # noqa: E402  (firmware lookup and monitor helpers)
 
 SHOTS = 16          # one every 30 seconds: 8 minutes
