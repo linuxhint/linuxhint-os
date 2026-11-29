@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=LinuxHint
+Description=The LinuxHint mark on a dark screen, with a softly glowing bulb.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/linuxhint
+ScriptFile=/usr/share/plymouth/themes/linuxhint/linuxhint.script
+ConsoleLogBackgroundColor=0x00000000

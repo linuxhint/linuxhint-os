@@ -3,6 +3,7 @@ widgetStyle=Breeze
 
 [kdeglobals][General]
 ColorScheme=BreezeLight
+AccentColor=250,113,0
 
 [kdeglobals][Icons]
 Theme=breeze
@@ -21,4 +22,4 @@ library=org.kde.breeze
 theme=Breeze
 
 [ksplashrc][KSplash]
-Theme=org.kde.breeze.desktop
+Theme=org.linuxhint.desktop
