@@ -25,8 +25,10 @@ Taken from the logo files. The bulb gives the accent colour.
 | White | `#FFFFFF` | the same on dark backgrounds |
 | Night | `#0B0D10` | background of the boot splash and of the loading screen |
 | Tile | `#14171C` | rounded tile behind the mark in the app icon |
-| Dark wallpaper | `#0F1318` to `#181D25`, cool patch `#1D2632` | dark wallpaper, login and lock screen |
-| Light wallpaper | `#F7F5F1` to `#E7EAEE`, cool patch `#EEF2F6` | light wallpaper |
+| Dark wallpaper | sky `#080C26` to `#34124F`, dunes from `#7A1E6C` over `#D1403A` to `#10081E` | evening dunes: dark wallpaper, login and lock screen |
+| Light wallpaper | sky `#E9EFFA` to `#FFE9D6`, dunes from `#FFD3B0` over `#F27A5E` to `#8E3C7E` | morning dunes: light wallpaper |
+| Light surfaces | window `#F6F4F2`, content `#FFFFFF`, text `#1F1D24` | colour scheme LinuxHint Light |
+| Dark surfaces | window `#1E1B26`, content `#17151E`, text `#EEEAF4` | colour scheme LinuxHint Dark, terminal |
 
 The colours are set in three places: at the top of
 `branding/make-assets.sh`, at the top of
@@ -108,11 +110,11 @@ The wallpapers are not stored as pictures. `render-wallpapers.sh` draws
 them during the image build at 3840 x 2160 (a 1920 x 1080 copy is made as
 well), which keeps megabytes of images out of the repository.
 
-- **LinuxHint** (light) and **LinuxHint Dark**: calm and mostly neutral.
-  Paper tones or deep blue-grey, a quiet warm light in the bottom right
-  corner in the orange of the logo, and a few faint rings around it. No
-  logo, no text. The top left is plain for desktop icons and the bottom
-  edge is calm for the taskbar.
+- **LinuxHint** (light) and **LinuxHint Dark**: soft dunes in front of a
+  low sun. Morning for light: pale sky, peach and coral dunes. Evening for
+  dark: indigo sky, violet and ember dunes. No logo, no text. The upper
+  left is calm for desktop icons and the lowest dune is the darkest, so the
+  bar sits well on it.
 - **LinuxHint Login**: the dark wallpaper with a small mark in the bottom
   right corner, its bulb glowing. Used by the login and the lock screen. The
   corner was chosen because the clock, the user picture and the buttons of
@@ -262,6 +264,24 @@ Static: the **LinuxHint Login** wallpaper (dark, small glowing mark in the
 corner). Set in `/usr/lib/plasmalogin/defaults.conf`, the documented place
 for a distributor's default, and in `/etc/xdg/kscreenlockerrc`. Both are
 written by `60-desktop.sh`.
+
+## The look in one place
+
+Everything a person sees is meant to read as one design: soft dunes at sunrise (light) or dusk (dark), neutral surfaces, and the orange of the logo for whatever is selected or switched on.
+
+| Part | What it is | Where it is set |
+|---|---|---|
+| Wallpapers | Morning and evening dunes, drawn at build time | `branding/wallpapers/render-wallpapers.sh` |
+| Colours | LinuxHint Light and LinuxHint Dark, our own schemes with no Breeze blue | `system_files/usr/share/color-schemes/` |
+| Text | Inter everywhere, JetBrains Mono for code and the terminal | `/etc/xdg/kdeglobals`, `/etc/fonts/conf.d/48-linuxhint-fonts.conf` |
+| Icons | Papirus, with folders and the Files icon switched to orange | `build_files/62-look.sh` |
+| Bar | One floating, see-through bar at the bottom with the start menu and apps in the middle (Windows-style), or a top bar and a dock (Mac-style) | the layout scripts in each global theme |
+| Windows | No hard outline, deep soft shadow, title in the middle, three buttons on the right | `/etc/xdg/breezerc`, `/etc/xdg/kwinrc` |
+| Terminal | Profile "LinuxHint": evening colours, slightly see-through | `system_files/usr/share/konsole/` |
+| First-start wizard | The same wallpapers as the desktop | `build_files/85-first-boot.sh` |
+| Installer | Dark title bar, mark, orange buttons | `live/branding.css` |
+
+The widget style is still Plasma's own (Breeze) because it is the one every KDE program is tested with. Dark colours always come with the evening wallpaper and light colours with the morning one; the Welcome app switches both together.
 
 ## Accent colour
 

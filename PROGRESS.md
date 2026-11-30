@@ -46,11 +46,10 @@ When a live ISO is built (x86_64): CI starts it, clicks through the installer, i
 ## Known issues
 
 - The Updates window shows a question-mark icon and the App Store window title still says "Discover". Cosmetic.
-- Switching only the colours to dark keeps the light wallpaper until the layout is switched too.
 - The glowing boot splash was tested in an emulator and its files are checked at build time, but CI cannot photograph it (the test VM boots in text mode). First real look is your UTM boot.
 - The live ISO starts on UEFI PCs only. PCs from before about 2012 that only have a classic BIOS need the classic installer ISO or a later fix.
 - The installer shows some technical wording that comes from Fedora ("Deploying image: layers needed"), and its links are blue rather than orange.
-- The first-boot account wizard now says "Welcome to LinuxHint OS" but still has a plain grey background. It only appears on a PC with no account yet.
+- The Updates window is still a plain dialog; a proper window in the new look is on the roadmap.
 - Three "Fedora" themes are still listed in Settings because a Plasma package requires them.
 - `mcelog.service` fails in virtual machines. Harmless.
 - CI boot-tests x86_64 only; aarch64 is built and linted.

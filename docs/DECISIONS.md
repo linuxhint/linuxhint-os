@@ -127,3 +127,10 @@ Short log of choices made and why. Newest at the bottom.
 - A PC installed from an ISO follows the tag the ISO was built from: `stable` for release ISOs, the test tag for test ISOs.
 - The classic ISO is kept as a fallback and got our logo and name through a `product.img` overlay (`installer/`).
 - Limits: the live ISO needs UEFI and about 4 GB of memory. BIOS-only PCs are on the roadmap.
+
+## 2026-11-30: A look of our own
+
+- Feedback from the first real install: the desktop looked old and still looked like Fedora and stock KDE.
+- New default look: dune wallpapers (morning for light, evening for dark), our own light and dark colour schemes, Inter and JetBrains Mono, Papirus icons with orange folders, and one floating bar at the bottom with the start menu and apps in the middle.
+- Only packages from Fedora's own repositories are used (Papirus, Inter, JetBrains Mono). Third-party window styles (Klassy, Darkly, Kvantum themes) were left out: they are not in Fedora, and a style that breaks after an update is the opposite of what this OS promises.
+- Light stays the default; dark is one click in Welcome and brings its own wallpaper.
