@@ -60,7 +60,7 @@ for file in \
     /usr/share/konsole/LinuxHint.profile \
     /usr/share/konsole/LinuxHint.colorscheme \
     /etc/xdg/konsolerc /etc/xdg/breezerc /etc/xdg/kwinrc \
-    /etc/fonts/conf.d/56-linuxhint-fonts.conf; do
+    /etc/fonts/conf.d/48-linuxhint-fonts.conf; do
     [[ -s "${file}" ]] || fail "missing ${file}"
 done
 [[ -d /usr/share/icons/Papirus-Dark ]] || fail "Papirus-Dark icons are missing"
