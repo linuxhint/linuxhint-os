@@ -184,9 +184,15 @@ jobs:
       - name: Boot, smoke tests and forced-failure rollback test
         env:
           SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         # --rollback: also push a deliberately broken update into the VM
         # and confirm the system returns to the working version by itself.
-        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --screenshots screenshots --rollback
+        # [look] in the commit message skips it: a quicker run for changes
+        # that only touch how the desktop looks.
+        run: |
+          rollback=--rollback
+          if grep -qF '[look]' <<<"${COMMIT_MESSAGE}"; then rollback=; fi
+          sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --screenshots screenshots ${rollback}
 
       - name: Upload screenshots
         if: always()

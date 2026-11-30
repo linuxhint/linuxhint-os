@@ -13,20 +13,18 @@
 # never have to be stored in the repository. Run it by hand to look at a
 # change:  branding/wallpapers/render-wallpapers.sh /tmp/wp 1920 1080
 #
-# The look: calm and mostly neutral. Soft paper tones for the light one, deep
-# blue-grey for the dark one, each with a quiet warm light in the bottom
-# right corner in the orange of the logo, and a few faint rings around it.
-# The top left stays plain for desktop icons and the bottom edge stays calm
-# for the taskbar. The login picture is the dark one with a small glowing
-# mark in the corner the light comes from.
+# The look: soft dunes in front of a low sun, in the colours of the logo's
+# bulb. "Light" is early morning: pale sky, peach and coral dunes. "Dark" is
+# the last light of the evening: deep indigo sky, violet and ember dunes.
+# The upper left stays calm for desktop icons, and the lowest dune is the
+# darkest so a dock or taskbar sits well on it. The login picture is the
+# dark one with a small glowing mark in the corner.
 set -euo pipefail
 
 out="${1:?usage: render-wallpapers.sh OUTDIR [WIDTH HEIGHT]}"
 W="${2:-3840}"
 H="${3:-2160}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-ORANGE='#FA7100'
 
 command -v magick >/dev/null 2>&1 || {
     echo "render-wallpapers: ImageMagick 7 (magick) is needed" >&2
@@ -51,64 +49,89 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 mkdir -p "${out}"
 
-# The soft shapes are drawn small and enlarged; they have no detail to lose.
-w=$((W / 4))
-h=$((H / 4))
+# The dunes are soft shapes with no fine detail, so they are drawn at half
+# size and enlarged. That keeps the image build quick.
+w=$((W / 2))
+h=$((H / 2))
 
-# blob OUT COLOUR CENTRE-X% CENTRE-Y% RADIUS% STRENGTH
-# A round patch of colour that fades out smoothly. Position and radius are
-# in percent of the picture width (y in percent of the height).
-blob() {
-    local file="$1" colour="$2" cx="$3" cy="$4" radius="$5" strength="$6"
-    local d x y
-    d=$((w * radius * 2 / 100))
-    x=$((w * cx / 100 - d / 2))
-    y=$((h * cy / 100 - d / 2))
-    magick -size "${w}x${h}" xc:black \
-        \( -size "${d}x${d}" radial-gradient:white-black -evaluate Pow 1.7 \) \
-        -geometry "+${x}+${y}" -compose Over -composite \
-        -evaluate Multiply "${strength}" -depth 16 "${work}/blob-alpha.png"
-    magick -size "${w}x${h}" "xc:${colour}" "${work}/blob-alpha.png" \
-        -alpha off -compose CopyOpacity -composite -depth 16 "${file}"
+# crest BASE AMP FREQ PHASE
+# Corner points of one dune: a gentle wave whose top is BASE of the way down
+# the picture, filled to the bottom edge.
+crest() {
+    awk -v W="${w}" -v H="${h}" -v base="$1" -v amp="$2" -v f="$3" -v ph="$4" 'BEGIN {
+        printf "0,%d ", H
+        n = 96
+        for (i = 0; i <= n; i++) {
+            x = i / n
+            y = base + amp * sin(6.28318 * (f * x + ph)) + amp * 0.45 * sin(6.28318 * (f * 2.3 * x + ph * 1.7))
+            printf "%d,%d ", x * W, y * H
+        }
+        printf "%d,%d", W, H
+    }'
 }
 
-# rings OUT COLOUR
-# A few thin, faint rings around the bottom right corner, like light
-# spreading from a lamp just outside the picture.
-rings() {
-    local file="$1" colour="$2" cx cy r args=()
-    cx=$((W * 90 / 100))
-    cy=$((H * 108 / 100))
-    for r in 30 42 55 69 84; do
-        args+=(-draw "circle ${cx},${cy} ${cx},$((cy - W * r / 100))")
-    done
-    magick -size "${W}x${H}" xc:none -fill none -stroke "${colour}" \
-        -strokewidth "$((W / 1280))" "${args[@]}" -depth 16 "${file}"
+# dune BASE AMP FREQ PHASE TOP-COLOUR BOTTOM-COLOUR LIGHT-STRENGTH LIGHT-COLOUR
+# Paints one dune onto ${work}/canvas.png: a colour fading downwards, with
+# light catching the top edge.
+dune() {
+    local points
+    points="$(crest "$1" "$2" "$3" "$4")"
+    magick -size "${w}x${h}" xc:black -fill white -draw "polygon ${points}" \
+        -blur 0x1.2 "${work}/mask.png"
+    magick "${work}/mask.png" \
+        \( +clone -roll "+0+$((h / 28))" -blur "0x$((h / 60))" \) \
+        -compose MinusSrc -composite -evaluate Multiply "$7" "${work}/edge.png"
+    magick -size "${w}x${h}" "gradient:$5-$6" "${work}/mask.png" \
+        -alpha off -compose CopyOpacity -composite "${work}/fill.png"
+    magick "${work}/canvas.png" "${work}/fill.png" -compose Over -composite \
+        \( -size "${w}x${h}" "xc:$8" "${work}/edge.png" -alpha off -compose CopyOpacity -composite \) \
+        -compose Screen -composite -depth 16 "${work}/canvas.png"
 }
 
-# paint NAME TOP-LEFT BOTTOM-RIGHT COOL WARM-STRENGTH RING-COLOUR GRAIN
-paint() {
-    local name="$1" from="$2" to="$3" cool="$4" warm="$5" ring="$6" grain="$7"
-    blob "${work}/cool.png" "${cool}" 22 24 62 0.85
-    blob "${work}/warm.png" "${ORANGE}" 90 104 46 "${warm}"
-    rings "${work}/rings.png" "${ring}"
-    magick -size "${w}x${h}" -define gradient:angle=135 "gradient:${from}-${to}" -depth 16 \
-        "${work}/cool.png" -compose Over -composite \
-        "${work}/warm.png" -compose Over -composite \
-        -filter Gaussian -resize "${W}x${H}!" \
-        "${work}/rings.png" -compose Over -composite \
-        -depth 16 "${work}/${name}.png"
-    # A little grain hides the steps an 8-bit gradient would otherwise show.
-    magick "${work}/${name}.png" -seed 7 -attenuate "${grain}" +noise Gaussian \
+# sun COLOUR SIZE-PERCENT COMPOSE
+# A soft round light behind the dunes, right of the middle.
+sun() {
+    local d=$((w * $2 / 100))
+    magick "${work}/canvas.png" \
+        \( -size "${d}x${d}" "radial-gradient:$1-$1""00" \) \
+        -gravity center -geometry "+$((w / 5))+$((h / 9))" -compose "$3" -composite \
+        -depth 16 "${work}/canvas.png"
+}
+
+# finish NAME GRAIN
+# Enlarge to full size. A little grain hides the steps an 8-bit gradient
+# would otherwise show.
+finish() {
+    magick "${work}/canvas.png" -filter Gaussian -resize "${W}x${H}!" -depth 16 "${work}/$1.png"
+    magick "${work}/$1.png" -seed 7 -attenuate "$2" +noise Gaussian \
         -depth 8 -strip -sampling-factor 4:4:4 -quality 93 \
-        "${out}/linuxhint-wallpaper-${name}.jpg"
+        "${out}/linuxhint-wallpaper-$1.jpg"
 }
 
-paint light '#F7F5F1' '#E7EAEE' '#EEF2F6' 0.34 '#FFFFFF8C' 0.05
-paint dark '#0F1318' '#181D25' '#1D2632' 0.20 '#FFFFFF09' 0.07
+# --- Light: morning ---------------------------------------------------------
+magick -size "${w}x${h}" 'gradient:#E9EFFA-#FFE9D6' -depth 16 "${work}/canvas.png"
+sun '#FFB36B' 100 Multiply
+sun '#FFF1DC' 34 Screen
+dune 0.60 0.035 0.9 0.10 '#FFD3B0' '#FFC2A0' 0.50 '#FFFFFF'
+dune 0.68 0.040 1.1 0.55 '#FFB98A' '#FFA98A' 0.50 '#FFFFFF'
+dune 0.76 0.035 0.8 0.30 '#FF9A6A' '#F58A7A' 0.50 '#FFFFFF'
+dune 0.84 0.030 1.3 0.80 '#F27A5E' '#D9647A' 0.40 '#FFE0C0'
+dune 0.92 0.025 1.0 0.05 '#C9527A' '#8E3C7E' 0.30 '#FFD0C0'
+finish light 0.06
 
-# Login and lock screen: the dark picture with a small mark in the corner
-# the light comes from, its bulb glowing.
+# --- Dark: evening ----------------------------------------------------------
+magick -size "${w}x${h}" 'gradient:#080C26-#34124F' -depth 16 "${work}/canvas.png"
+sun '#FF6A3D' 84 Screen
+sun '#FFD9A0' 30 Screen
+dune 0.60 0.035 0.9 0.10 '#7A1E6C' '#3A1050' 0.55 '#FFB070'
+dune 0.68 0.040 1.1 0.55 '#A8245C' '#4A1248' 0.50 '#FF9A5A'
+dune 0.76 0.035 0.8 0.30 '#D1403A' '#5A1440' 0.45 '#FFB36B'
+dune 0.84 0.030 1.3 0.80 '#7B1E4E' '#2A0E36' 0.35 '#FF8A4A'
+dune 0.92 0.025 1.0 0.05 '#2A1040' '#10081E' 0.25 '#C0507A'
+finish dark 0.08
+
+# Login and lock screen: the dark picture with a small mark in the bottom
+# right corner, its bulb glowing.
 mark="$(find_asset linuxhint-mark-white.png "${here}" "${here}/../logo" /usr/share/linuxhint/branding)"
 glow="$(find_asset glow.png "${here}" \
     "${here}/../../system_files/usr/share/plymouth/themes/linuxhint" \

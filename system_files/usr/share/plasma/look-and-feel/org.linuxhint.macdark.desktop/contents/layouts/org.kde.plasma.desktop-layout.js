@@ -13,6 +13,7 @@ var pinnedApps = [
 var bar = new Panel;
 bar.location = "top";
 bar.floating = false;
+bar.opacity = "translucent";
 bar.height = Math.round(gridUnit * 1.5);
 
 bar.addWidget("org.kde.plasma.kickoff");
@@ -27,6 +28,7 @@ dock.height = 2 * Math.ceil(gridUnit * 3 / 2);
 dock.alignment = "center";
 dock.lengthMode = "fit";
 dock.floating = true;
+dock.opacity = "translucent";
 dock.hiding = "dodgewindows";
 
 var tasks = dock.addWidget("org.kde.plasma.icontasks");

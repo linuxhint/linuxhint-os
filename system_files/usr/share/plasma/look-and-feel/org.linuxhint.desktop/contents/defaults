@@ -2,11 +2,11 @@
 widgetStyle=Breeze
 
 [kdeglobals][General]
-ColorScheme=BreezeLight
+ColorScheme=LinuxHintLight
 AccentColor=250,113,0
 
 [kdeglobals][Icons]
-Theme=breeze
+Theme=Papirus
 
 [plasmarc][Theme]
 name=default

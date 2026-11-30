@@ -1,5 +1,6 @@
-// LinuxHint OS layout: one taskbar along the bottom of the screen.
-//   start menu | pinned apps and open windows | tray | clock | show desktop
+// LinuxHint OS layout: one floating bar along the bottom of the screen with
+// everything you click on in the middle.
+//   (space) start menu, pinned apps and open windows (space) tray | clock
 
 var pinnedApps = [
     "applications:org.kde.dolphin.desktop",
@@ -13,12 +14,13 @@ var panel = new Panel;
 var panelScreen = panel.screen;
 
 panel.location = "bottom";
-panel.floating = false;
+// Lifted off the screen edge with rounded corners, and see-through so the
+// wallpaper shows.
+panel.floating = true;
+panel.opacity = "translucent";
+panel.height = 2 * Math.ceil(gridUnit * 2.75 / 2);
 
-// Same height as the stock Plasma panel.
-panel.height = 2 * Math.ceil(gridUnit * 2.5 / 2);
-
-// Do not stretch the taskbar across the full width of ultra-wide screens.
+// Do not stretch the bar across the full width of ultra-wide screens.
 var maximumAspectRatio = 21 / 9;
 if (panel.formFactor === "horizontal") {
     var geo = screenGeometry(panelScreen);
@@ -31,13 +33,15 @@ if (panel.formFactor === "horizontal") {
     }
 }
 
+// Two flexible spaces keep what is between them in the middle of the bar.
+panel.addWidget("org.kde.plasma.panelspacer");
 panel.addWidget("org.kde.plasma.kickoff");
 
 var tasks = panel.addWidget("org.kde.plasma.icontasks");
 tasks.currentConfigGroup = ["General"];
 tasks.writeConfig("launchers", pinnedApps);
 
-panel.addWidget("org.kde.plasma.marginsseparator");
+panel.addWidget("org.kde.plasma.panelspacer");
 
 // Languages that need an input method get its panel widget, as in stock Plasma.
 var inputMethodLanguages = ["as", "bn", "bo", "brx", "doi", "gu", "hi", "ja", "kn",
@@ -50,7 +54,6 @@ if (inputMethodLanguages.indexOf(languageId) != -1) {
 
 panel.addWidget("org.kde.plasma.systemtray");
 panel.addWidget("org.kde.plasma.digitalclock");
-panel.addWidget("org.kde.plasma.showdesktop");
 
 // Use the picture wallpaper. The picture itself comes from "defaults".
 var desktopsArray = desktopsForActivity(currentActivity());

@@ -1,0 +1,8 @@
+# Terminal: our profile (JetBrains Mono, evening colours) unless the user
+# picks another one.
+[Desktop Entry]
+DefaultProfile=LinuxHint.profile
+
+[KonsoleWindow]
+RememberWindowSize=false
+ShowMenuBarByDefault=false

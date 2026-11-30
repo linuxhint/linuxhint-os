@@ -4,3 +4,21 @@
 LookAndFeelPackage=org.linuxhint.desktop
 DefaultLightLookAndFeel=org.linuxhint.desktop
 DefaultDarkLookAndFeel=org.linuxhint.dark.desktop
+
+
+# Text: Inter everywhere, JetBrains Mono where letters must line up.
+# 62-look.sh checks that both fonts are installed under these names.
+[General]
+ColorScheme=LinuxHintLight
+font=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+AccentColor=250,113,0
+
+[WM]
+activeFont=Inter,10,-1,5,600,0,0,0,0,0,0,0,0,0,0,1
+
+[Icons]
+Theme=Papirus

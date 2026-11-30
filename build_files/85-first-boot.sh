@@ -7,20 +7,25 @@ chmod 0755 /usr/libexec/linuxhint/first-boot-skip-wizard
 systemctl enable linuxhint-first-boot.service
 
 # --- Background -------------------------------------------------------------
-# The wizard looks for the "Next" wallpaper by fixed file names. That package
-# is not in the image, so provide the same names with our login background.
+# The wizard shows the picture it finds under these exact names in the
+# "Next" wallpaper folder, light or dark to match the colours in use. Give
+# it our morning and evening wallpapers.
 NEXT=/usr/share/wallpapers/Next/contents
-if [[ ! -e /usr/share/wallpapers/Next ]]; then
-    source_image="$(find /usr/share/wallpapers/LinuxHintLogin/contents/images -name '*.png' 2>/dev/null | sort -V | tail -n 1)"
-    if [[ -n "${source_image}" ]]; then
-        mkdir -p "${NEXT}/images" "${NEXT}/images_dark"
-        magick "${source_image}" -resize 2560x1440^ -gravity center -extent 2560x1440 "${NEXT}/images/5120x2880.png"
-        magick "${source_image}" -resize 1440x2960^ -gravity center -extent 1440x2960 "${NEXT}/images/1440x2960.png"
-        ln -s ../images/5120x2880.png "${NEXT}/images_dark/5120x2880.png"
-        ln -s ../images/1440x2960.png "${NEXT}/images_dark/1440x2960.png"
-    else
-        echo "85-first-boot: no login wallpaper found, wizard keeps its plain background"
-    fi
+wallpaper_of() {
+    find "/usr/share/wallpapers/$1/contents/images" -name '3840x2160.*' 2>/dev/null | head -n 1
+}
+light="$(wallpaper_of LinuxHint)"
+dark="$(wallpaper_of LinuxHintDark)"
+if [[ -n "${light}" && -n "${dark}" ]]; then
+    mkdir -p "${NEXT}/images" "${NEXT}/images_dark"
+    magick "${light}" -resize 2560x1440^ -gravity center -extent 2560x1440 "${NEXT}/images/5120x2880.png"
+    magick "${light}" -resize 1440x2960^ -gravity center -extent 1440x2960 "${NEXT}/images/1440x2960.png"
+    magick "${dark}" -resize 2560x1440^ -gravity center -extent 2560x1440 "${NEXT}/images_dark/5120x2880.png"
+    magick "${dark}" -resize 1440x2960^ -gravity center -extent 1440x2960 "${NEXT}/images_dark/1440x2960.png"
+    echo "85-first-boot: wizard background set"
+else
+    echo "85-first-boot: wallpapers not found, wizard keeps its plain background" >&2
+    exit 1
 fi
 
 # --- Headline ---------------------------------------------------------------
