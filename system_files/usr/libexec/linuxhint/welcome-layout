@@ -65,6 +65,16 @@ apply() {
         echo "The theme ${theme} could not be applied." >&2
         exit 1
     fi
+    # Colours and wallpaper belong together: morning dunes with the light
+    # colours, evening dunes with the dark ones. Applying only the colours
+    # leaves the old picture, so set it here. Not fatal if it fails.
+    local wallpaper=/usr/share/wallpapers/LinuxHint
+    case "${theme}" in
+        *dark.desktop) wallpaper=/usr/share/wallpapers/LinuxHintDark ;;
+    esac
+    if have plasma-apply-wallpaperimage && [[ -d "${wallpaper}" ]]; then
+        timeout 20 plasma-apply-wallpaperimage "${wallpaper}" >/dev/null 2>&1 || true
+    fi
 }
 
 load_current

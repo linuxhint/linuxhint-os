@@ -44,7 +44,7 @@ Welcome.Page {
         {
             was: "Start menu",
             now: "Start menu",
-            note: (root.layout === "mac" ? "Top left corner" : "Bottom left corner, as before") + ". Or press the Windows key."
+            note: (root.layout === "mac" ? "Top left corner" : "On the bar at the bottom, the first icon") + ". Or press the Windows key."
         },
         { was: "File Explorer", now: "Files", note: "Your documents, pictures and USB sticks." },
         { was: "Control Panel and Settings", now: "Settings", note: "Wi-Fi, printers, screen, sound and the rest." },

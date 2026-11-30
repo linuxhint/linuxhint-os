@@ -162,14 +162,25 @@ Welcome.Page {
                 readonly property bool mac: choice.key === "mac"
                 readonly property real bar: Math.max(6, Math.round(height * 0.1))
                 readonly property bool dark: root.currentColours === "dark"
-                readonly property color barColor: dark ? "#31363b" : "#eff0f1"
-                readonly property color markColor: dark ? "#7f8c8d" : "#95a5a6"
+                readonly property color barColor: dark ? "#2c2836" : "#f6f4f2"
+                readonly property color markColor: dark ? "#6f6b78" : "#b9b4c0"
 
                 radius: 4
                 clip: true
-                color: root.currentColours === "dark" ? "#1d2a3a" : "#5b9bd5"
+                // Shown until the wallpaper has loaded, or if it is missing.
+                color: dark ? "#34124f" : "#ffd3b0"
                 border.width: 1
                 border.color: Qt.alpha(Kirigami.Theme.textColor, 0.3)
+
+                // The real wallpaper of the chosen colours.
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    source: "file:///usr/share/wallpapers/" + (screen.dark ? "LinuxHintDark" : "LinuxHint") + "/contents/images/1920x1080.jpg"
+                    sourceSize.width: 640
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                }
 
                 // An open window, to make it read as a desktop.
                 Rectangle {
@@ -178,7 +189,7 @@ Welcome.Page {
                     width: parent.width * 0.5
                     height: parent.height * 0.42
                     radius: 3
-                    color: root.currentColours === "dark" ? "#2a2e32" : "#fcfcfc"
+                    color: screen.dark ? "#1e1b26" : "#ffffff"
 
                     Rectangle {
                         width: parent.width
@@ -188,19 +199,20 @@ Welcome.Page {
                     }
                 }
 
-                // Windows-style: one bar along the bottom.
+                // Windows-style: one floating bar along the bottom, start
+                // menu and apps in the middle, clock on the right.
                 Rectangle {
                     visible: !screen.mac
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
+                    anchors.margins: 4
                     height: screen.bar * 1.4
-                    color: screen.barColor
+                    radius: height / 3
+                    color: Qt.alpha(screen.barColor, 0.92)
 
                     Row {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 4
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.centerIn: parent
                         spacing: 4
 
                         // Start menu button, then a few apps.
@@ -211,7 +223,7 @@ Welcome.Page {
                             color: Kirigami.Theme.highlightColor
                         }
                         Repeater {
-                            model: 3
+                            model: 4
                             Rectangle {
                                 width: screen.bar
                                 height: screen.bar
@@ -224,7 +236,7 @@ Welcome.Page {
                     // Clock.
                     Rectangle {
                         anchors.right: parent.right
-                        anchors.rightMargin: 4
+                        anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         width: screen.bar * 2.2
                         height: screen.bar * 0.6
@@ -240,7 +252,7 @@ Welcome.Page {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     height: screen.bar
-                    color: screen.barColor
+                    color: Qt.alpha(screen.barColor, 0.92)
 
                     Rectangle {
                         anchors.left: parent.left
@@ -338,7 +350,7 @@ Welcome.Page {
 
             LayoutChoice {
                 key: "windows"
-                summary: "Taskbar along the bottom, start menu in the bottom left corner."
+                summary: "One bar along the bottom, with the start menu and your apps in the middle."
             }
 
             LayoutChoice {

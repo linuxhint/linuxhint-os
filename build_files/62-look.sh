@@ -47,6 +47,16 @@ while IFS= read -r -d '' link; do
 done < <(find /usr/share/icons/Papirus -path '*/places/*' -type l -print0)
 [[ "${relinked}" -gt 100 ]] || fail "only ${relinked} Papirus folder icons were switched to ${COLOUR}"
 echo "62-look: ${relinked} folder icons now ${COLOUR}"
+
+# The file manager's own icon is a blue folder in Papirus. Use the same
+# orange folder for it, so the bar at the bottom matches the windows.
+for dir in /usr/share/icons/Papirus/*/apps; do
+    folder="../places/folder-${COLOUR}.svg"
+    [[ -e "${dir}/${folder}" ]] || continue
+    for name in system-file-manager org.kde.dolphin; do
+        ln -sfn "${folder}" "${dir}/${name}.svg"
+    done
+done
 for theme in Papirus Papirus-Dark Papirus-Light; do
     [[ -d "/usr/share/icons/${theme}" ]] && gtk-update-icon-cache -q -f "/usr/share/icons/${theme}" 2>/dev/null || true
 done
