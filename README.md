@@ -20,7 +20,7 @@ cosign verify --key cosign.pub ghcr.io/linuxhint/linuxhint-os:stable
 
 ## Docs
 
-- [docs/TESTING.md](docs/TESTING.md): run it in a VM
+- [docs/TESTING.md](docs/TESTING.md): run it in a VM, install it from the live ISO
 - [docs/DECISIONS.md](docs/DECISIONS.md): why things are the way they are
 - [docs/BRANDING.md](docs/BRANDING.md) and [docs/WELCOME.md](docs/WELCOME.md): look, layouts, welcome flow
 - [docs/ROADMAP.md](docs/ROADMAP.md)

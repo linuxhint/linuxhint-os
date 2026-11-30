@@ -11,7 +11,9 @@ Unbreakable base, familiar desktop, welcome flow, Updates app, `lh`, old-hardwar
 - Hardware survey tool to run on the old Windows PC before switching (flags printers and devices that will not work)
 - `docs/HARDWARE.md`: a list of printers, scanners and PCs that were really tested
 - Own colour schemes so highlights are LinuxHint orange from the first login
-- Branded first-boot account wizard
+- Branded background for the first-boot account wizard
+- Live ISO that also starts on BIOS-only PCs (pre-2012)
+- Windows detection in the installer: warn about BitLocker, offer to keep Windows alongside
 - A richer Updates app
 - Translations
 

@@ -117,3 +117,13 @@ Short log of choices made and why. Newest at the bottom.
 
 - Plasma's account wizard is kept for PCs that arrive without an account. It is skipped when an account already exists (installer or prepared disk), so nobody is asked to create a second one.
 - This Plasma version hard-codes "Welcome to Plasma Desktop". The build replaces the product name in the wizard's compiled text and gives it our background. Newer Plasma drops the line, and the build step then does nothing.
+
+## 2026-11-30: Live ISO with the modern installer
+
+- The first ISO used the builder's `anaconda-iso` type. Its installer is Fedora's old one: dated screens, Fedora's logo, and upstream now calls that type legacy.
+- The ISO people download is now a live system (`live/`): the real desktop starts from the stick and opens Fedora's current installer, a four-step wizard, with our name, logo and colours. The image to install is stored inside the ISO, so installing works offline.
+- The layout follows Aurora's ISO, which is also built on Kinoite, and uses the same small ISO builder (Titanoboa, pinned to a commit).
+- The installer does not ask for an account. The first-start wizard on the installed PC does, which also suits PCs we prepare for someone else.
+- A PC installed from an ISO follows the tag the ISO was built from: `stable` for release ISOs, the test tag for test ISOs.
+- The classic ISO is kept as a fallback and got our logo and name through a `product.img` overlay (`installer/`).
+- Limits: the live ISO needs UEFI and about 4 GB of memory. BIOS-only PCs are on the roadmap.

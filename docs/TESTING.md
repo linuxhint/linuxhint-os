@@ -95,20 +95,31 @@ Sit someone who has never used Linux in front of it. Say only what is in quotes.
 7. "Check that the computer is up to date."
 8. "Make the desktop look like a Mac." (they should find Welcome or Settings)
 
-## 7. Install from the ISO on a PC (x86_64)
+## 7. Install from the live ISO on a PC (x86_64)
 
-1. Get the ISO: on GitHub open the repo, Actions, "Build disk image", Run workflow with tag `stable` (or a `dev-...` tag), arch `amd64`, type `anaconda-iso`. Download the artifact when it finishes (about 5 GB) and unzip it.
+The live ISO starts the LinuxHint OS desktop from the USB stick without touching the PC, and opens "Install LinuxHint OS". Installing needs no internet.
+
+1. Get the ISO: on GitHub open the repo, Actions, "Build live ISO", Run workflow with tag `stable` (or a `dev-...` tag) and arch `amd64`. Download the artifact when it finishes (about 4.5 GB) and unzip it.
 2. Write it to a USB stick of 8 GB or more. On the Mac: `diskutil list` to find the stick (for example `/dev/disk4`), then
    ```sh
    diskutil unmountDisk /dev/disk4
-   sudo dd if=linuxhint-os-stable-x86_64.iso of=/dev/rdisk4 bs=4m status=progress
+   sudo dd if=linuxhint-os-live-stable-x86_64.iso of=/dev/rdisk4 bs=4m status=progress
    ```
    Triple-check the disk number: `dd` erases whatever it points at. balenaEtcher does the same with a window if you prefer.
-3. Boot the PC from the stick (usually F12, F10 or Esc at power-on), pick the install entry, choose language, disk and time zone, create your user.
-4. After the first restart: `sudo bootc status` should show `ghcr.io/linuxhint/linuxhint-os:stable`, and `lh doctor` should be all PASS.
+3. Boot the PC from the stick (usually F12, F10 or Esc at power-on). The PC must start in UEFI mode; very old BIOS-only PCs cannot start this ISO yet.
+4. The installer opens by itself: language, disk ("Use entire disk"), optional encryption, review, "Erase data and install". About 10 to 20 minutes.
+5. Press Reboot and remove the stick. The PC starts with "Welcome to LinuxHint OS": create your account there.
+6. Afterwards `sudo bootc status` should show the tag the ISO was built from, and `lh doctor` should be all PASS.
 
 The installer erases the disk you choose. Use a spare PC or a spare disk.
 
-## 8. In UTM, the ISO works too
+## 8. The live ISO in UTM (Apple Silicon)
 
-Create the VM as in section 2 but pick the aarch64 ISO as the boot image and keep the default empty disk (40 GB or more).
+1. In UTM: **+**, **Virtualize**, **Linux**. Leave "Use Apple Virtualization" unticked. Under **Boot ISO Image** pick the `aarch64` live ISO.
+2. Memory **6144 MB** if the Mac can spare it (4096 MB is the minimum: the live system runs from memory), 4 CPU cores, a 40 GB disk.
+3. In the VM's settings choose display **virtio-gpu-pci** and keep **UEFI Boot** ticked.
+4. Start it, pick "Try or Install LinuxHint OS", and follow steps 4 and 5 above. Before the restart, clear the ISO from the VM's CD drive so it starts from the disk.
+
+## 9. The classic installer ISO
+
+"Build disk image" with type `anaconda-iso` still builds the older, plainer installer (no live desktop, smaller memory needs). It carries the LinuxHint OS logo and name too. Use it only where the live ISO does not start.
