@@ -18,9 +18,10 @@ fail() {
 dnf5 -y install rsms-inter-fonts jetbrains-mono-fonts papirus-icon-theme
 
 fc-cache -f
+families="$(fc-list : family | tr ',' '\n' | sort -u)"
 for family in "Inter" "JetBrains Mono"; do
-    fc-list : family | tr ',' '\n' | grep -qx "${family}" ||
-        fail "font family '${family}' is not installed under that name: $(fc-list : family | grep -i "${family%% *}" | sort -u | head -n 5 | tr '\n' ';')"
+    grep -qxF "${family}" <<<"${families}" ||
+        fail "font family '${family}' is not installed under that name"
 done
 grep -q '^font=Inter,' /etc/xdg/kdeglobals || fail "/etc/xdg/kdeglobals does not set the Inter font"
 
