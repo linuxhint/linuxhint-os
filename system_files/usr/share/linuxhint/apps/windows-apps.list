@@ -1,0 +1,8 @@
+# Installed by the "Install Bottles" button on the "Coming from Windows?"
+# page in Welcome.
+# Format: Flathub app ID | Name shown to people | Computer types (optional)
+# See everyday.list for the details.
+#
+# Windows programs are made for Intel and AMD computers, so this is x86_64
+# only and the button is hidden everywhere else.
+com.usebottles.bottles | Bottles | x86_64

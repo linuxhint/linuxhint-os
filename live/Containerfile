@@ -1,0 +1,16 @@
+# The live system on the "Try or Install" ISO: LinuxHint OS itself plus the
+# installer. Built from the published image; see live/build.sh.
+#
+#   sudo podman build --cap-add sys_admin --security-opt label=disable \
+#     --build-arg PAYLOAD=ghcr.io/linuxhint/linuxhint-os:stable -f live/Containerfile live
+ARG PAYLOAD=ghcr.io/linuxhint/linuxhint-os:stable
+FROM ${PAYLOAD}
+
+# The image the installer puts on the PC, and the image the installed PC
+# follows for updates afterwards.
+ARG PAYLOAD
+ARG FOLLOW=ghcr.io/linuxhint/linuxhint-os:stable
+ENV PAYLOAD=${PAYLOAD} FOLLOW=${FOLLOW}
+
+COPY . /src/live/
+RUN bash /src/live/build.sh && rm -rf /src

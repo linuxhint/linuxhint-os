@@ -1,0 +1,8 @@
+# Window buttons: minimise, maximise, close on the right and nothing else.
+[org.kde.kdecoration2]
+ButtonsOnLeft=
+ButtonsOnRight=IAX
+
+[Plugins]
+blurEnabled=true
+contrastEnabled=true

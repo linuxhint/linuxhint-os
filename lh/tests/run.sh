@@ -79,6 +79,22 @@ chmod +x "${STUB}"
 
 STUB_NAMES=(bootc flatpak brew distrobox systemctl sudo pkexec curl git timedatectl df)
 
+# The rest of the system's programs, minus the ones above, so that a test
+# can make a program "missing" and lh never reaches the real one (a real
+# sudo would reset the environment and run outside the test).
+SYS_BIN="${WORK}/sys"
+mkdir -p "${SYS_BIN}"
+IFS=: read -r -a path_dirs <<<"${SYS_PATH}"
+for dir in "${path_dirs[@]}"; do
+    for prog in "${dir}"/*; do
+        name="${prog##*/}"
+        [[ -x "${prog}" && ! -d "${prog}" && ! -e "${SYS_BIN}/${name}" ]] || continue
+        [[ " ${STUB_NAMES[*]} " == *" ${name} "* ]] && continue
+        ln -s "${prog}" "${SYS_BIN}/${name}"
+    done
+done
+SYS_PATH="${SYS_BIN}"
+
 RULE_N=0
 # rule PATTERN RC [OUTPUT]: the first matching rule answers. Test rules are
 # checked before the defaults.
@@ -175,7 +191,7 @@ write_defaults() {
 }
 
 reset() {
-    rm -rf "${BIN}" "${WORK}/home" "${WORK}/linuxbrew" "${WORK}/power"
+    rm -rf "${BIN}" "${WORK:?}/home" "${WORK:?}/linuxbrew" "${WORK:?}/power"
     mkdir -p "${BIN}" "${WORK}/home" "${WORK}/power"
     local n
     for n in "${STUB_NAMES[@]}"; do
@@ -229,7 +245,11 @@ fail() {
     FAILED=$((FAILED + 1))
     FAILED_NAMES+=("${CURRENT}: $1")
     printf 'FAIL  %s: %s\n' "${CURRENT}" "$1"
-    printf '      output was:\n%s\n' "$(sed 's/^/        | /' <<<"${OUT}")"
+    printf '      output was:\n'
+    local line
+    while IFS= read -r line; do
+        printf '        | %s\n' "${line}"
+    done <<<"${OUT}"
 }
 
 pass() {
@@ -483,6 +503,7 @@ run_lh restore
 expect_rc 0
 expect_out "previous version, 45.20261128.3 (28 Nov 2026), the next time it restarts"
 expect_called "bootc rollback"
+expect_called "systemctl stop bootc-fetch-apply-updates.timer"
 expect_out "Restart your computer"
 
 t "restore: declined"
@@ -721,9 +742,6 @@ expect_not_called_like "^(curl|brew install|systemctl --user enable)"
 
 t "dev: full setup, with a failing formula and the terraform tap"
 hide brew
-rule 'curl -fsSL *install.sh*' 0 ''
-rule_file 'curl -fsSL *install.sh*' 0 "${FIX}/brew-installer.sh"
-: >"${STUB_RULES}"
 rule_file 'curl -fsSL *install.sh*' 0 "${FIX}/brew-installer.sh"
 rule 'brew install terraform' 1 'Error: No available formula with the name "terraform"'
 rule 'brew install kind' 1 'Error: download failed'
@@ -738,6 +756,7 @@ expect_called "brew install hashicorp/tap/terraform"
 expect_out "[x] terraform (from hashicorp/tap)"
 expect_out "[!] kind could not be installed"
 expect_out "Run lh dev again to retry"
+# shellcheck disable=SC2016
 if grep -qxF 'DOCKER_HOST=unix://${XDG_RUNTIME_DIR}/podman/podman.sock' \
     "${WORK}/home/.config/environment.d/50-linuxhint-docker.conf" 2>/dev/null; then
     pass
@@ -1024,7 +1043,8 @@ t "tips.txt: about 40 tips, short, plain"
 count="$(grep -cv '^\(#\|$\)' "${LH_SRC}/tips.txt")"
 if ((count >= 35 && count <= 50)); then pass; else fail "tips.txt has ${count} tips"; fi
 if ! awk 'length > 160 && !/^#/' "${LH_SRC}/tips.txt" | grep -q .; then pass; else fail "a tip is longer than 160 characters"; fi
-OUT="$(EXTRA="" env LH_TIPS_FILE="${LH_SRC}/tips.txt" "${LH}" tip 2>&1)"
+EXTRA_ENV=(LH_TIPS_FILE="${LH_SRC}/tips.txt")
+run_lh tip
 expect_out "Tip: "
 
 # ---------------------------------------------------------------------------
@@ -1032,8 +1052,9 @@ expect_out "Tip: "
 # ---------------------------------------------------------------------------
 
 t "no em dashes"
-if ! grep -rn $'—' "${LH_SRC}" --include='*' -l | grep -q .; then pass; else
-    fail "em dash found in: $(grep -rln $'—' "${LH_SRC}")"
+EM_DASH=$'\xe2\x80\x94'
+if ! grep -rlF "${EM_DASH}" "${LH_SRC}" >/dev/null; then pass; else
+    fail "em dash found in: $(grep -rlF "${EM_DASH}" "${LH_SRC}")"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1066,34 +1087,34 @@ EOF
 }
 
 snippet_env() {
-    env -i PATH="${BIN}:${SYS_PATH}" HOME="${WORK}/home" TERM=xterm NO_COLOR=1 \
-        LH_TIPS_FILE="${FIX}/tips.txt" "$@"
+    SNIP=(env -i PATH="${BIN}:${SYS_PATH}" HOME="${WORK}/home" TERM=xterm NO_COLOR=1
+        LH_TIPS_FILE="${FIX}/tips.txt" "$@")
 }
 
 t "snippet: tip in a new interactive terminal"
-OUT="$(snippet_env in_pty bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
+snippet_env; OUT="$(in_pty "${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
 expect_out "Tip: The only tip for tests."
 
 t "snippet: only one tip per terminal"
-OUT="$(snippet_env in_pty bash --norc -i -c ". '${SNIPPET}'; bash --norc -i -c \". '${SNIPPET}'\"" 2>&1)"
+snippet_env; OUT="$(in_pty "${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; bash --norc -i -c \". '${SNIPPET}'\"" 2>&1)"
 if [[ "$(grep -c 'Tip:' <<<"${OUT}")" == 1 ]]; then pass; else fail "tip shown more than once"; fi
 
 t "snippet: no tip when turned off"
 mkdir -p "${WORK}/home/.config/linuxhint"
 : >"${WORK}/home/.config/linuxhint/no-tips"
-OUT="$(snippet_env in_pty bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
+snippet_env; OUT="$(in_pty "${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
 expect_no_out "Tip:"
 
 t "snippet: silent in non-interactive shells"
-OUT="$(snippet_env bash --norc -c ". '${SNIPPET}'; echo done" 2>&1)"
+snippet_env; OUT="$("${SNIP[@]}" bash --norc -c ". '${SNIPPET}'; echo done" 2>&1)"
 if [[ "${OUT}" == "done" ]]; then pass; else fail "non-interactive shell printed something"; fi
 
 t "snippet: silent when output is not a terminal"
-OUT="$(snippet_env bash --norc -i -c ". '${SNIPPET}'; echo done" 2>/dev/null </dev/null)"
+snippet_env; OUT="$("${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; echo done" 2>/dev/null </dev/null)"
 if [[ "${OUT}" == "done" ]]; then pass; else fail "printed a tip with output going to a pipe"; fi
 
 t "snippet: silent for an ssh command"
-OUT="$(snippet_env SSH_ORIGINAL_COMMAND=ls in_pty bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
+snippet_env SSH_ORIGINAL_COMMAND=ls; OUT="$(in_pty "${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; true" 2>&1)"
 expect_no_out "Tip:"
 
 t "snippet: safe in plain sh"
@@ -1107,25 +1128,26 @@ fi
 t "snippet: command not found suggests lh install"
 ln -s "${LH}" "${BIN}/lh"
 # A handler that was there before (as PackageKit would add) must lose.
-OUT="$(snippet_env in_pty bash --norc -i -c "command_not_found_handle() { echo packagekit; return 127; }; . '${SNIPPET}'; frobtool; echo rc=\$?" 2>&1)"
+snippet_env; OUT="$(in_pty "${SNIP[@]}" bash --norc -i -c "command_not_found_handle() { echo packagekit; return 127; }; . '${SNIPPET}'; frobtool; echo rc=\$?" 2>&1)"
 expect_out 'The command "frobtool" was not found.'
 expect_out "lh install frobtool"
 expect_out "rc=127"
 expect_no_out "packagekit"
 
 t "snippet: command not found in a script keeps the usual message"
-OUT="$(snippet_env bash --norc -i -c ". '${SNIPPET}'; frobtool; echo rc=\$?" 2>&1 </dev/null)"
+snippet_env; OUT="$("${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'; frobtool; echo rc=\$?" 2>&1 </dev/null)"
 expect_out "frobtool: command not found"
 expect_out "rc=127"
 
 t "snippet: loads quickly"
+snippet_env
 start="$(date +%s%N)"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    snippet_env bash --norc -i -c ". '${SNIPPET}'" >/dev/null 2>&1 </dev/null
+    "${SNIP[@]}" bash --norc -i -c ". '${SNIPPET}'" >/dev/null 2>&1 </dev/null
 done
 base_start="$(date +%s%N)"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    snippet_env bash --norc -i -c "true" >/dev/null 2>&1 </dev/null
+    "${SNIP[@]}" bash --norc -i -c "true" >/dev/null 2>&1 </dev/null
 done
 end="$(date +%s%N)"
 extra_ms=$(((base_start - start - (end - base_start)) / 10 / 1000000))

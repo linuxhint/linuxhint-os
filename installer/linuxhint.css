@@ -1,0 +1,48 @@
+/* LinuxHint OS look for the installer (Anaconda, GTK).
+ *
+ * The installer programs come from Fedora's packages, so without this file
+ * the install screens show Fedora's logo and blue. installer/make-product-img.sh
+ * packs this stylesheet and the logo into images/product.img on the ISO,
+ * which the installer loads over its own files at start-up.
+ */
+
+@define-color linuxhint_night #14171C;
+@define-color linuxhint_orange #FA7100;
+
+/* Left column of the main screen: dark, with our logo near the top. */
+.logo-sidebar {
+    background-image: none;
+    background-color: @linuxhint_night;
+    background-repeat: no-repeat;
+}
+
+.logo {
+    background-image: url('/usr/share/anaconda/pixmaps/linuxhint-sidebar-logo.png');
+    background-position: 50% 24px;
+    background-repeat: no-repeat;
+    background-color: transparent;
+}
+
+.product-logo {
+    background-image: none;
+    background-color: transparent;
+}
+
+/* Bar across the top of every settings screen. */
+AnacondaSpokeWindow #nav-box {
+    background-image: none;
+    background-color: @linuxhint_night;
+    background-repeat: no-repeat;
+    color: white;
+}
+
+/* Highlights (selected rows, the main button, progress) in LinuxHint orange. */
+@define-color theme_selected_bg_color @linuxhint_orange;
+@define-color accent_bg_color @linuxhint_orange;
+@define-color accent_color @linuxhint_orange;
+
+progressbar progress {
+    background-image: none;
+    background-color: @linuxhint_orange;
+    border-color: @linuxhint_orange;
+}

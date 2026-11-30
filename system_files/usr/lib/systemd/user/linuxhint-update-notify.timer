@@ -1,0 +1,15 @@
+[Unit]
+Description=Look for a downloaded LinuxHint OS update every 30 minutes
+Documentation=https://github.com/linuxhint/linuxhint-os/blob/main/docs/WELCOME.md
+ConditionPathExists=/run/ostree-booted
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Timer]
+# Two minutes after login, then 30 minutes after each check has finished.
+OnActiveSec=2min
+OnUnitInactiveSec=30min
+AccuracySec=1min
+
+[Install]
+WantedBy=graphical-session.target

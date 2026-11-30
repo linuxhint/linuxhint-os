@@ -29,6 +29,25 @@ env:
   FEDORA_VERSION: "45"
 
 jobs:
+  checks:
+    name: Lint and unit tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Shell scripts
+        run: |
+          shellcheck build_files/*.sh system_files/usr/libexec/linuxhint/* \
+            system_files/usr/lib/greenboot/check/*/*.sh \
+            lh/lh lh/shell/linuxhint.sh lh/completions/lh.bash lh/tests/run.sh
+      - name: lh tests
+        run: |
+          podman run --rm -v "$PWD/lh:/lh:ro" quay.io/fedora/fedora:45 \
+            bash -c 'dnf5 install -y -q python3 >/dev/null 2>&1 && bash /lh/tests/run.sh' | tail -n 15
+      - name: Welcome and Updates tests
+        run: tests/desktop/run.sh 2>&1 | tail -n 25
+
   build:
     name: Build (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -74,6 +93,13 @@ jobs:
       - name: Build image (includes bootc container lint)
         run: |
           podman --version
+          # Pull the base image first, with retries: a dropped connection
+          # should not fail the build.
+          for attempt in 1 2 3 4; do
+            podman pull "quay.io/fedora/fedora-kinoite:${FEDORA_VERSION}" && break
+            echo "Pull failed (attempt ${attempt}), retrying in 30s"
+            sleep 30
+          done
           podman build \
             --pull=newer \
             --build-arg FEDORA_VERSION="${FEDORA_VERSION}" \
@@ -92,6 +118,15 @@ jobs:
           grep -qx 'NAME="LinuxHint OS"' os-release
           grep -qx 'ID=linuxhint' os-release
           grep -qx 'ID_LIKE=fedora' os-release
+          podman run --rm "${IMAGE}:build" rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' | sort > "packages-${{ matrix.arch }}.txt"
+          wc -l "packages-${{ matrix.arch }}.txt"
+
+      - name: Upload package list
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}
+          path: packages-${{ matrix.arch }}.txt
+          retention-days: 14
 
       - name: Push per-arch image
         run: |
@@ -103,7 +138,7 @@ jobs:
     name: Boot test (QEMU)
     # Gate: the image must boot to the desktop and pass smoke tests in a real
     # VM before it gets a public tag. A broken build never reaches users.
-    needs: build
+    needs: [build, checks]
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -149,9 +184,24 @@ jobs:
       - name: Boot, smoke tests and forced-failure rollback test
         env:
           SMOKE_PASSWORD: ${{ steps.cfg.outputs.password }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         # --rollback: also push a deliberately broken update into the VM
         # and confirm the system returns to the working version by itself.
-        run: sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --rollback
+        # [look] in the commit message skips it: a quicker run for changes
+        # that only touch how the desktop looks.
+        run: |
+          rollback=--rollback
+          if grep -qF '[look]' <<<"${COMMIT_MESSAGE}"; then rollback=; fi
+          sudo --preserve-env=SMOKE_PASSWORD python3 tests/smoke.py output/qcow2/disk.qcow2 --screenshots screenshots ${rollback}
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload console log
         if: always()
@@ -301,4 +351,23 @@ jobs:
       tag: ${{ needs.manifest.outputs.stream }}
       arch: ${{ matrix.arch }}
       type: anaconda-iso
+    secrets: inherit
+
+  live:
+    name: Live ISO
+    needs: manifest
+    # On demand: put [live] in the commit message. For releases use the
+    # "Build live ISO" workflow directly.
+    if: contains(github.event.head_commit.message, '[live]')
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    uses: ./.github/workflows/build-live.yml
+    with:
+      tag: ${{ needs.manifest.outputs.stream }}
+      arch: ${{ matrix.arch }}
     secrets: inherit

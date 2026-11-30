@@ -1,0 +1,10 @@
+label: "LinuxHint-OS-Live"
+grub2:
+  timeout: 10
+  entries:
+    - name: "Try or Install LinuxHint OS"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb root=live:CDLABEL=LinuxHint-OS-Live enforcing=0 rd.live.image"
+      initrd: "/images/pxeboot/initrd.img"
+    - name: "Try or Install LinuxHint OS (safe graphics, for screens that stay black)"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb root=live:CDLABEL=LinuxHint-OS-Live enforcing=0 rd.live.image nomodeset"
+      initrd: "/images/pxeboot/initrd.img"

@@ -11,13 +11,18 @@ Add --rollback to also run the forced-failure test: build a deliberately
 broken update inside the VM, switch to it, restart, and confirm the system
 returns to the working version by itself.
 
+Add --screenshots DIR to save PNG screenshots of the login screen and of
+the desktop (the test user is logged in automatically for that).
+
 Exit code 0 means every check passed. The full console log is written to
 smoke-console.log.
 """
 import glob
+import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 
@@ -37,6 +42,11 @@ CHECKS = [
     ("System files are read-only", "! sudo touch /usr/lh-smoke-test 2>/dev/null"),
     ("Home is writable", "touch ~/lh-smoke-test && rm ~/lh-smoke-test"),
     ("Flatpak works", "flatpak remotes >/dev/null"),
+    ("Flathub is the app source", "timeout 180 bash -c 'until flatpak remotes --columns=name | grep -qx flathub; do sleep 3; done' || { flatpak remotes --show-disabled; sudo journalctl -u linuxhint-flatpak-setup.service --no-pager -o cat | tail -n 20; false; }"),
+    ("App search works", "sudo flatpak update --appstream -y >/dev/null 2>&1; timeout 240 bash -c 'until sudo flatpak search firefox 2>/dev/null | grep -qi firefox; do sleep 10; done'"),
+    ("First-boot wizard is skipped when an account exists", "test -e /etc/plasma-setup-done"),
+    ("Printing service is available", "systemctl is-active -q cups.socket"),
+    ("Printer and scanner drivers are installed", "rpm -q gutenprint hplip foomatic-db-ppds splix printer-driver-brlaser sane-airscan ipp-usb >/dev/null"),
     ("Boot health check passed (green)", "timeout 240 bash -c 'until systemctl is-active -q greenboot-healthcheck.service; do sleep 3; done'"),
     ("Background updates are scheduled", "systemctl is-enabled -q bootc-fetch-apply-updates.timer"),
     ("Updates never restart the computer by themselves", "! systemctl show -p ExecStart bootc-fetch-apply-updates.service | grep -q -- --apply"),
@@ -48,7 +58,10 @@ CHECKS = [
 
 # Run only when the tool exists in the image (added in later phases).
 OPTIONAL_CHECKS = [
-    ("lh status works", "lh", "lh status"),
+    ("lh status works", "lh", "lh status && sudo lh status --json | python3 -c 'import json,sys; json.load(sys.stdin)'"),
+    ("lh doctor finds no failures", "lh", "sudo lh doctor"),
+    ("Unknown commands suggest lh install", "lh", "bash -ic 'declare -f command_not_found_handle' 2>/dev/null | grep -q 'lh install' || { ls -la /etc/profile.d/ | tail -n 6; bash -ic 'declare -f command_not_found_handle' 2>&1 | head -n 8; false; }"),
+    ("Distrobox is available for lh box", "lh", "command -v distrobox >/dev/null && lh box list >/dev/null"),
 ]
 
 
@@ -71,7 +84,138 @@ def run(vm, command, timeout=360):
     # matches the marker regex, only the real result does.
     vm.sendline(f"{command}; echo \"LH-RC=$?=END\"")
     vm.expect(r"LH-RC=(\d+)=END", timeout=timeout)
-    return int(vm.match.group(1)), vm.before
+    return int(vm.match.group(1)), clean(vm.before)
+
+
+# Terminal control sequences (shell integration marks, colours) and kernel
+# messages that land on the serial console between our output.
+NOISE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|^\[ *\d+\.\d+\] .*$", re.M)
+
+
+def clean(text):
+    text = NOISE.sub("", text or "").replace("\r", "")
+    return "\n".join(line for line in text.split("\n") if line.strip())
+
+
+QMP_SOCKET = "/tmp/lh-smoke-qmp.sock"
+
+
+def qmp(*commands):
+    """Send commands to the QEMU monitor. Returns False on any error."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as monitor:
+            monitor.settimeout(30)
+            monitor.connect(QMP_SOCKET)
+            stream = monitor.makefile("rw")
+            stream.readline()  # greeting
+            for command in ({"execute": "qmp_capabilities"},) + commands:
+                stream.write(json.dumps(command) + "\n")
+                stream.flush()
+                while True:
+                    reply = json.loads(stream.readline())
+                    if "return" in reply or "error" in reply:
+                        break
+                if "error" in reply:
+                    print(f"  monitor command failed: {reply['error']}", flush=True)
+                    return False
+        return True
+    except (OSError, ValueError) as error:
+        print(f"  monitor command failed: {error}", flush=True)
+        return False
+
+
+def screenshot(path):
+    """Save what is on the VM's screen as a PNG."""
+    ok = qmp({"execute": "screendump", "arguments": {"filename": os.path.abspath(path), "format": "png"}})
+    if ok:
+        print(f"  screenshot saved: {path}", flush=True)
+    return ok
+
+
+def press(*keys):
+    """Press a key combination on the VM's keyboard."""
+    return qmp({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": key} for key in keys]}})
+
+
+def take_screenshots(vm, directory):
+    """Login screen first, then log the test user in automatically and walk
+    through the desktop. Informational: never fails the run."""
+    os.makedirs(directory, exist_ok=True)
+
+    def shot(name, wait=6):
+        run(vm, f"sleep {wait}")
+        screenshot(os.path.join(directory, name))
+
+    shot("01-login-screen.png", 15)
+
+    # Works for both login managers Fedora KDE has shipped (same file format).
+    autologin = "[Autologin]\\nUser=%s\\nSession=plasma\\n" % USER
+    run(vm, "sudo mkdir -p /etc/sddm.conf.d /etc/plasmalogin.conf.d"
+            f" && printf '{autologin}' | sudo tee /etc/sddm.conf.d/90-test-autologin.conf /etc/plasmalogin.conf.d/90-test-autologin.conf >/dev/null")
+    _, output = run(vm, "systemctl show -p Id --value display-manager.service; sudo systemctl restart display-manager.service")
+    print(f"  login manager: {output.strip().splitlines()[-1] if output.strip() else 'unknown'}", flush=True)
+    rc, _ = run(vm, f"timeout 180 bash -c 'until pgrep -u {USER} -x plasmashell >/dev/null; do sleep 3; done'", timeout=240)
+    print(f"{'PASS' if rc == 0 else 'WARN'}  desktop session started for screenshots", flush=True)
+    shot("02-first-login.png", 50)
+
+    # Start things inside the desktop session through the user's systemd
+    # manager, which already has the session's display and bus settings.
+    def in_session(command, wait=False):
+        mode = "--wait --pipe" if wait else "--collect"
+        return run(vm, f"systemd-run --user --quiet {mode} {command} 2>&1", timeout=180)
+
+    def step(name, command):
+        rc, output = in_session(command, wait=True)
+        print(f"{'PASS' if rc == 0 else 'WARN'}  {name}", flush=True)
+        if rc != 0:
+            print(re.sub(r"(?m)^", "      ", output.strip()[-600:]), flush=True)
+
+    for number in range(1, 5):
+        press("alt", "right")
+        shot(f"03-welcome-page-{number}.png", 4)
+
+    run(vm, "pkill -x plasma-welcome; true")
+    shot("04-desktop.png", 8)
+
+    press("meta_l")
+    shot("05-start-menu.png", 6)
+    press("esc")
+
+    in_session("/usr/libexec/linuxhint/updates-app")
+    shot("06-updates.png", 15)
+    run(vm, "pkill -x kdialog; true")
+
+    in_session("dolphin")
+    shot("07-files.png", 12)
+    run(vm, "pkill -x dolphin; true")
+
+    in_session("plasma-discover")
+    shot("08-app-store.png", 40)
+    run(vm, "pkill -x plasma-discover; true")
+
+    step("switch to the Mac-style layout", "/usr/libexec/linuxhint/welcome-layout layout mac")
+    shot("09-mac-layout.png", 20)
+    step("switch to dark colours", "/usr/libexec/linuxhint/welcome-layout colours dark")
+    shot("10-mac-dark.png", 20)
+    step("switch back to light colours", "/usr/libexec/linuxhint/welcome-layout colours light")
+    step("switch back to the Windows-style layout", "/usr/libexec/linuxhint/welcome-layout layout windows")
+    shot("11-back-to-default.png", 20)
+
+    _, output = run(vm, "free -m | sed -n 2p; uptime")
+    print(f"  memory and load with desktop running: {output.strip()}", flush=True)
+
+    # Last, because it takes over the screen: the first-boot wizard, as on a
+    # PC that has no account yet.
+    run(vm, "sudo rm -f /etc/plasma-setup-done; sudo systemctl stop display-manager.service;"
+            " sudo systemctl start --no-block plasma-setup.service")
+    shot("12-first-boot-wizard.png", 45)
+    # What the wizard had to say, and the pictures it looks for.
+    _, text = run(vm, "ls -lZ /usr/share/wallpapers/Next/contents/images /usr/share/wallpapers/Next/contents/images_dark 2>&1 | head -n 12;"
+                      " file /usr/share/wallpapers/Next/contents/images/5120x2880.png;"
+                      " sudo journalctl -b --no-pager -o cat _COMM=plasma-setup 2>/dev/null | tail -n 25;"
+                      " systemctl status plasma-setup.service --no-pager 2>&1 | head -n 12; true")
+    print("First-boot wizard diagnostics:\n" + text, flush=True)
+    run(vm, "sudo touch /etc/plasma-setup-done; sudo systemctl stop --no-block plasma-setup.service; true", timeout=120)
 
 
 def login(vm):
@@ -82,10 +226,14 @@ def login(vm):
     vm.expect(r"[$#] ")
     vm.sendline("stty -echo cols 250; export TERM=dumb; bind 'set enable-bracketed-paste off' 2>/dev/null")
     vm.expect(r"[$#] ")
-    # Cache sudo credentials once so later checks can use sudo.
-    vm.sendline("sudo -v")
-    vm.expect("password")
-    vm.sendline(PASSWORD)
+    # Let the test user use sudo without a password for the rest of the run
+    # (the run is longer than sudo's five-minute memory). Test VM only.
+    vm.sendline("sudo -n true 2>/dev/null && echo SUDO-READY || sudo -v")
+    if vm.expect(["SUDO-READY", "password"]) == 1:
+        vm.sendline(PASSWORD)
+        vm.expect(r"[$#] ")
+        vm.sendline(f"echo '{USER} ALL=(ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/90-smoke-test >/dev/null; echo SUDO-READY")
+        vm.expect("SUDO-READY")
     vm.expect(r"[$#] ")
 
 
@@ -168,7 +316,7 @@ def shell_quote(text):
 
 
 def main():
-    disk = [a for a in sys.argv[1:] if not a.startswith('--')][0]
+    disk = sys.argv[1]
     code, vars_template = firmware()
     workdir = tempfile.mkdtemp(prefix="lh-smoke-")
     variables = os.path.join(workdir, "vars.fd")
@@ -188,7 +336,10 @@ def main():
         "-display", "none",
         "-monitor", "none",
         "-serial", "stdio",
+        "-qmp", f"unix:{QMP_SOCKET},server=on,wait=off",
     ]
+    if os.path.exists(QMP_SOCKET):
+        os.remove(QMP_SOCKET)
     log = open("smoke-console.log", "w", encoding="utf-8", errors="replace")
     vm = pexpect.spawn(qemu[0], qemu[1:], encoding="utf-8", codec_errors="replace", timeout=120)
     vm.logfile_read = log
@@ -219,6 +370,9 @@ def main():
         # Informational only: units that failed during boot.
         _, output = run(vm, "systemctl --failed --no-legend --plain | cat")
         print("Failed units (informational):", output.strip() or "none", flush=True)
+
+        if "--screenshots" in sys.argv:
+            take_screenshots(vm, sys.argv[sys.argv.index("--screenshots") + 1])
 
         if "--rollback" in sys.argv and not failed:
             failed.extend(rollback_test(vm))

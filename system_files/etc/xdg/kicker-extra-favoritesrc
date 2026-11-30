@@ -1,0 +1,4 @@
+# Apps shown as favourites in the start menu for new users.
+[General]
+Prepend=org.kde.dolphin.desktop;preferred://browser;libreoffice-writer.desktop;libreoffice-calc.desktop;libreoffice-impress.desktop;org.kde.discover.desktop;systemsettings.desktop
+IgnoreDefaults=true

@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# Runs inside the window that Welcome opens for the Developer choice. It
+# sets up the developer tools with "lh dev" and keeps the window open at
+# the end so the result can be read.
+set -uo pipefail
+
+echo "Setting up developer tools"
+echo "=========================="
+echo
+echo "This downloads Homebrew, turns on Podman and installs common tools."
+echo "It can take a while. You may be asked for your password once."
+echo
+
+if lh dev; then
+    echo
+    echo "All done. You can close this window."
+else
+    echo
+    echo "Some steps did not finish. You can try again at any time:"
+    echo "open the Terminal app and type: lh dev"
+fi
+echo
+read -r -p "Press Enter to close this window. " _ || true

@@ -71,7 +71,7 @@ iso tag="local":
 
 # Lint shell scripts and CI workflows (run before pushing)
 lint:
-    shellcheck build_files/*.sh system_files/usr/libexec/linuxhint/* system_files/usr/lib/greenboot/check/*/*.sh
+    shellcheck build_files/*.sh system_files/usr/libexec/linuxhint/* system_files/usr/lib/greenboot/check/*/*.sh lh/lh lh/shell/linuxhint.sh lh/completions/lh.bash
     actionlint -shellcheck= .github/workflows/*.yml
     python3 -m py_compile tests/smoke.py ci/prune.py
 

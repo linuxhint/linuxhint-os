@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome
+GenericName=Getting Started
+Comment=Choose your layout, add apps and find your way around
+Exec=/usr/libexec/linuxhint/welcome-first-run --show
+Icon=linuxhint-logo
+Terminal=false
+Categories=Qt;KDE;System;
+Keywords=welcome;start;first;layout;tour;help;guide;windows;
+StartupNotify=false

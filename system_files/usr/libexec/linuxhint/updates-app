@@ -1,0 +1,271 @@
+#!/usr/bin/bash
+# Updates: the small app behind the "Updates" entry in the start menu.
+#
+# It shows which version of LinuxHint OS is installed and whether an update
+# is waiting, and offers "Check for updates", "Restart now" and "Restore the
+# previous version". It is a series of ordinary dialog windows (kdialog), so
+# it needs nothing that is not already part of the system.
+#
+# All the real work is done by updates-info and updates-action.
+set -uo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+LOCK_FILE="${RUNTIME_DIR}/linuxhint-updates-app.lock"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if ! have kdialog; then
+    "${LIBEXEC}/updates-info" --details
+    exit 1
+fi
+
+# One Updates window at a time.
+exec 9>"${LOCK_FILE}"
+flock -n 9 || exit 0
+
+WORK="$(mktemp -d "${RUNTIME_DIR}/linuxhint-updates.XXXXXX")"
+trap 'progress_close; rm -rf "${WORK}"' EXIT
+
+dialog() {
+    kdialog --title "Updates" --icon system-software-update --desktopfile org.linuxhint.updates "$@"
+}
+
+# ---------------------------------------------------------------------------
+# "Please wait" window: a kdialog progress bar in its busy form. If it is
+# closed by hand the work simply carries on.
+# ---------------------------------------------------------------------------
+
+PROGRESS_BUS=""
+PROGRESS_PATH=""
+
+progress_open() {
+    local ref=""
+    progress_close
+    have busctl || return 0
+    ref="$(timeout 20 kdialog --title "Updates" --icon system-software-update \
+        --desktopfile org.linuxhint.updates --progressbar "$1" 0 2>/dev/null 9>&-)" || return 0
+    read -r PROGRESS_BUS PROGRESS_PATH <<<"${ref}"
+    if [[ "${PROGRESS_BUS}" != org.kde.kdialog* || "${PROGRESS_PATH}" != /* ]]; then
+        PROGRESS_BUS=""
+        return 0
+    fi
+    # No Cancel button: a download cannot be stopped from here, and a
+    # button that does nothing would be a lie.
+    timeout 5 busctl --user call "${PROGRESS_BUS}" "${PROGRESS_PATH}" \
+        org.kde.kdialog.ProgressDialog showCancelButton b false >/dev/null 2>&1 || true
+}
+
+progress_close() {
+    [[ -n "${PROGRESS_BUS:-}" ]] || return 0
+    timeout 5 busctl --user call "${PROGRESS_BUS}" "${PROGRESS_PATH}" \
+        org.kde.kdialog.ProgressDialog close >/dev/null 2>&1 || true
+    PROGRESS_BUS=""
+}
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+declare -A INFO=()
+
+load_info() {
+    local out="${WORK}/info" pid tick key value
+    : >"${out}"
+    "${LIBEXEC}/updates-info" >"${out}" 2>/dev/null &
+    pid=$!
+    # Usually instant. Say "Checking..." when it is not.
+    for ((tick = 0; tick < 15; tick++)); do
+        kill -0 "${pid}" 2>/dev/null || break
+        sleep 0.1
+    done
+    if kill -0 "${pid}" 2>/dev/null; then
+        progress_open "Checking..."
+    fi
+    wait "${pid}" 2>/dev/null || true
+    progress_close
+
+    INFO=()
+    while IFS=$'\t' read -r key value; do
+        [[ -n "${key}" ]] && INFO["${key}"]="${value}"
+    done <"${out}"
+}
+
+is() { [[ "${INFO[$1]:-0}" == 1 ]]; }
+
+# "45.20261129.7 from 29 November 2026"
+describe() {
+    local version="$1" date="$2"
+    if [[ -n "${version}" && -n "${date}" ]]; then
+        printf '%s from %s' "${version}" "${date}"
+    elif [[ -n "${version}" ]]; then
+        printf '%s' "${version}"
+    elif [[ -n "${date}" ]]; then
+        printf 'from %s' "${date}"
+    else
+        printf 'not known'
+    fi
+}
+
+state_line() {
+    if ! is ok; then
+        printf 'The update details could not be read right now. Please try again in a minute.'
+    elif is restore_queued; then
+        printf 'Your computer will go back to the previous version when you restart.'
+    elif is staged; then
+        printf 'An update is ready. Restart to finish.'
+    elif is busy; then
+        printf 'An update is downloading. You can keep working.'
+    else
+        printf 'Your computer is up to date.'
+    fi
+}
+
+restart_waiting() { is ok && { is staged || is restore_queued; }; }
+can_restore() { is ok && is previous && ! is restore_queued; }
+
+# ---------------------------------------------------------------------------
+# Actions
+# ---------------------------------------------------------------------------
+
+NOTE=""
+
+# What to say when the administrator password was not given.
+password_note() {
+    case "$1" in
+        10) NOTE="Nothing was changed, because the password window was closed." ;;
+        11) NOTE="Nothing was changed. That needs the password of an administrator of this computer." ;;
+        *) return 1 ;;
+    esac
+}
+
+do_check() {
+    local code=0 log="${WORK}/check.log"
+    progress_open "Looking for a new version of LinuxHint OS and downloading it.
+This can take a few minutes. You can keep working."
+    "${LIBEXEC}/updates-action" check >"${log}" 2>&1 || code=$?
+    progress_close
+    load_info
+    case "${code}" in
+        0)
+            if is staged; then
+                NOTE="A new version has been downloaded."
+            else
+                NOTE="You already have the newest version."
+            fi
+            ;;
+        10 | 11)
+            password_note "${code}"
+            NOTE+=" Updates still download by themselves in the background."
+            ;;
+        12)
+            NOTE="That took too long, so it was stopped. Updates still download by themselves in the background."
+            ;;
+        *)
+            dialog --detailedsorry "The update could not be downloaded. Your computer has not been changed.
+
+Check your internet connection, then try again." "$(tail -n 40 "${log}")" || true
+            ;;
+    esac
+}
+
+do_restore() {
+    local code=0 log="${WORK}/restore.log" extra=""
+    if is staged; then
+        extra="
+
+The update that is waiting for a restart will not be used."
+    fi
+    if ! dialog --warningcontinuecancel "Restore the previous version?
+
+Your computer will go back to version $(describe "${INFO[previous_version]:-}" "${INFO[previous_date]:-}") the next time it restarts.
+
+Your personal files, apps and settings are not touched.${extra}" \
+        --continue-label "Restore" --cancel-label "Cancel"; then
+        return 0
+    fi
+    "${LIBEXEC}/updates-action" restore >"${log}" 2>&1 || code=$?
+    load_info
+    case "${code}" in
+        0)
+            if is restore_queued; then
+                NOTE="Done. Restart your computer to go back to the previous version."
+            else
+                NOTE="$(tail -n 2 "${log}" | tr '\n' ' ')"
+            fi
+            ;;
+        10 | 11) password_note "${code}" ;;
+        *)
+            dialog --detailedsorry "The previous version could not be restored. Nothing was changed.
+
+Please try again. If it keeps happening, show the details to the person who helps you with this computer." "$(tail -n 40 "${log}")" || true
+            ;;
+    esac
+}
+
+do_details() {
+    local file="${WORK}/details.txt"
+    "${LIBEXEC}/updates-info" --details >"${file}" 2>&1 || true
+    dialog --textbox "${file}" 620 420 || true
+}
+
+do_restart() {
+    "${LIBEXEC}/updates-action" restart || true
+}
+
+more_options() {
+    local -a items=()
+    local choice=""
+    if restart_waiting; then
+        items+=(check "Check for updates")
+    fi
+    if can_restore; then
+        items+=(restore "Restore the previous version")
+    fi
+    items+=(details "Show details for support")
+    choice="$(dialog --menu "What would you like to do?" "${items[@]}")" || return 0
+    case "${choice}" in
+        check) do_check ;;
+        restore) do_restore ;;
+        details) do_details ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+# Main window
+# ---------------------------------------------------------------------------
+
+load_info
+while true; do
+    text="${INFO[name]:-LinuxHint OS}
+Version $(describe "${INFO[version]:-}" "${INFO[date]:-}")
+
+$(state_line)"
+    if [[ -n "${NOTE}" ]]; then
+        text+="
+
+${NOTE}"
+        NOTE=""
+    fi
+
+    if restart_waiting; then
+        primary="Restart now"
+    else
+        primary="Check for updates"
+    fi
+
+    answer=0
+    dialog --yesnocancel "${text}" --yes-label "${primary}" --no-label "More options" \
+        --cancel-label "Close" || answer=$?
+    case "${answer}" in
+        0)
+            if restart_waiting; then
+                do_restart
+                exit 0
+            fi
+            do_check
+            ;;
+        1) more_options ;;
+        *) exit 0 ;;
+    esac
+done

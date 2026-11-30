@@ -1,0 +1,7 @@
+# File search. Fedora's default leaves the whole home folder out of the
+# search index. LinuxHint OS indexes file names in the home folder, so the
+# start menu finds documents by name, but does not read file contents, which
+# keeps older computers responsive.
+[General]
+exclude folders[$e]=
+only basic indexing=true

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+
+  <vendor>LinuxHint</vendor>
+  <vendor_url>https://linuxhint.com</vendor_url>
+  <icon_name>system-software-update</icon_name>
+
+  <!-- Read-only. Anyone sitting at the computer may see which version is
+       installed and whether an update is waiting, without a password. -->
+  <action id="org.linuxhint.updates.status">
+    <description>See which version of LinuxHint OS is installed</description>
+    <message>Enter an administrator password to see which version of LinuxHint OS is installed</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/linuxhint/updates-status</annotate>
+  </action>
+
+  <action id="org.linuxhint.updates.download">
+    <description>Check for LinuxHint OS updates and download them</description>
+    <message>Enter an administrator password to check for updates</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/linuxhint/updates-download</annotate>
+  </action>
+
+  <action id="org.linuxhint.updates.restore">
+    <description>Restore the previous version of LinuxHint OS</description>
+    <message>Enter an administrator password to restore the previous version of LinuxHint OS</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/linuxhint/updates-restore</annotate>
+  </action>
+
+</policyconfig>

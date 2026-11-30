@@ -1,0 +1,121 @@
+---
+name: Build live ISO
+
+# The "Try or Install" ISO: starts the LinuxHint OS desktop from a USB stick
+# and opens the installer. Built from a published image (see live/). Run
+# manually, or called by build.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to build from (e.g. stable, dev-phase-4-desktop)"
+        default: stable
+        required: true
+      arch:
+        type: choice
+        options: [arm64, amd64]
+        default: amd64
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      arch:
+        type: string
+        required: true
+  # Quick tries while working on live/: push a branch named
+  # try-live/<image tag> and both ISOs are built from that published image.
+  push:
+    branches: ["try-live/**"]
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/linuxhint-os
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  live:
+    name: live ISO (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch && format('["{0}"]', inputs.arch) || '["amd64","arm64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache || true
+          sudo docker system prune -af || true
+          df -h /
+
+      - name: Image tag
+        run: echo "TAG=${TAG#try-live/}" >> "$GITHUB_ENV"
+
+      - name: Build the live system
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth="${RUNNER_TEMP}/registry-auth.json"
+          echo "${TOKEN}" | sudo podman login --authfile "${auth}" ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman pull --authfile "${auth}" "${IMAGE}:${TAG}"
+          # A PC installed from this ISO follows the same tag for updates:
+          # an ISO built from "stable" follows stable, a test ISO its test tag.
+          # The build pulls the image once more, into the live system's own
+          # storage, where the installer reads it from. Pass the login along.
+          sudo podman build \
+            --cap-add sys_admin \
+            --security-opt label=disable \
+            -v "${auth}:/run/containers/0/auth.json:ro" \
+            --build-arg "PAYLOAD=${IMAGE}:${TAG}" \
+            --build-arg "FOLLOW=${IMAGE}:${TAG}" \
+            --tag localhost/linuxhint-os-live:latest \
+            -f live/Containerfile live
+          sudo rm -f "${auth}"
+          df -h /
+
+      - name: Build the ISO
+        id: iso
+        uses: ublue-os/titanoboa@cb43b4bd9a015fa70dd12a92668fb8d928128416
+        with:
+          image-ref: localhost/linuxhint-os-live:latest
+
+      - name: Collect output
+        id: collect
+        env:
+          ISO: ${{ steps.iso.outputs.iso-dest }}
+        run: |
+          name="linuxhint-os-live-${TAG}-${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}"
+          mkdir dist
+          mv "${ISO}" "dist/${name}.iso"
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && ls -lh)
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+
+      - name: Install from the ISO and start the installed system
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf python3-pexpect
+          sudo ISO_SHOTS=5 python3 tests/iso_boot.py dist/*.iso live-screenshots --install
+          sudo chown -R "$(id -u):$(id -g)" live-screenshots
+
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.arch == 'amd64'
+        with:
+          name: live-screenshots-${{ env.TAG }}
+          path: live-screenshots/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

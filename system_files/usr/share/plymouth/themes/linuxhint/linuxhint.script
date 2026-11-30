@@ -1,0 +1,309 @@
+# LinuxHint OS boot splash.
+#
+# A dark screen with the LinuxHint mark in the middle. The bulb of the mark
+# is the light source: an orange halo behind it slowly grows and fades, and
+# the bulb itself brightens with it. No text, no spinner.
+#
+# Pictures (made by branding/make-assets.sh, see docs/BRANDING.md):
+#   mark-s/-m/-l.png  the mark, 240, 320 and 640 pixels wide
+#   lit-s/-m/-l.png   a lighter orange covering only the bulb, same sizes
+#   glow.png          the halo, stretched to twice the width of the mark
+#   entry.png, bullet.png              password box
+#   progress-track.png, progress-bar.png   thin line, system updates only
+
+# Must match branding/make-assets.sh.
+BULB_X = 0.8256;      # centre of the bulb, as a fraction of the mark
+BULB_Y = 0.2341;
+GLOW_RATIO = 2;       # halo width / mark width
+
+# Timing, in refresh steps. Plymouth calls the refresh function 50 times a
+# second.
+FADE_IN_STEPS = 40;       # the mark appears
+GLOW_DELAY_STEPS = 30;    # then the bulb switches on
+GLOW_RISE_STEPS = 70;
+BREATH_STEPS = 260;       # one full breath takes a little over 5 seconds
+DRAW_EVERY = 3;           # redraw the halo on every third step only
+
+GLOW_MIN = 0.42;          # halo opacity at rest and at full strength
+GLOW_MAX = 1.0;
+LIT_MAX = 0.6;            # how much the bulb itself brightens
+
+Window.SetBackgroundTopColor (0.043, 0.051, 0.063);
+Window.SetBackgroundBottomColor (0.043, 0.051, 0.063);
+
+#------------------------------- Scene ---------------------------------------
+
+fun pick_size ()
+  {
+    short_side = Math.Min (Window.GetWidth (), Window.GetHeight ());
+    if (short_side >= 1800)
+        return "-l";
+    if (short_side >= 900)
+        return "-m";
+    return "-s";
+  }
+
+size = pick_size ();
+if (size == "-l")
+    font = "Sans 20";
+else
+    font = "Sans 11";
+
+mark.image = Image ("mark" + size + ".png");
+lit.image = Image ("lit" + size + ".png");
+glow.side = mark.image.GetWidth () * GLOW_RATIO;
+glow.image = Image ("glow.png").Scale (glow.side, glow.side);
+
+glow.sprite = Sprite (glow.image);
+mark.sprite = Sprite (mark.image);
+lit.sprite = Sprite (lit.image);
+glow.sprite.SetOpacity (0);
+mark.sprite.SetOpacity (0);
+lit.sprite.SetOpacity (0);
+
+fun layout ()
+  {
+    # A little above the middle, which leaves room for the password box.
+    mark.x = Window.GetX () + (Window.GetWidth () - mark.image.GetWidth ()) / 2;
+    mark.y = Window.GetY () + Window.GetHeight () * 0.47 - mark.image.GetHeight () / 2;
+    glow.x = mark.x + mark.image.GetWidth () * BULB_X - glow.side / 2;
+    glow.y = mark.y + mark.image.GetHeight () * BULB_Y - glow.side / 2;
+    glow.sprite.SetPosition (glow.x, glow.y, 1);
+    mark.sprite.SetPosition (mark.x, mark.y, 2);
+    lit.sprite.SetPosition (mark.x, mark.y, 3);
+    global.below_mark = mark.y + mark.image.GetHeight ();
+  }
+
+layout ();
+
+#------------------------------- Animation -----------------------------------
+
+status = "normal";
+step = 0;
+breath = BREATH_STEPS / 2;    # start at full strength
+shown_glow = -1;
+
+fun ease (x)
+  {
+    # Smooth start and stop: 0 to 1.
+    if (x <= 0)
+        return 0;
+    if (x >= 1)
+        return 1;
+    return (1 - Math.Cos (x * Math.Pi)) / 2;
+  }
+
+fun update_glow (rise)
+  {
+    if (status == "normal")
+        level = (1 - Math.Cos (breath * 2 * Math.Pi / BREATH_STEPS)) / 2;
+    else
+        level = 0.5;      # hold still while a question is on screen
+
+    glow_opacity = rise * (GLOW_MIN + (GLOW_MAX - GLOW_MIN) * level);
+    # Only touch the sprites when the picture really changes.
+    if (Math.Abs (glow_opacity - shown_glow) >= 0.004)
+      {
+        global.shown_glow = glow_opacity;
+        glow.sprite.SetOpacity (glow_opacity);
+        lit.sprite.SetOpacity (rise * LIT_MAX * level);
+      }
+  }
+
+fun refresh_callback ()
+  {
+    global.step = step + 1;
+
+    if (step <= FADE_IN_STEPS)
+        mark.sprite.SetOpacity (ease (step / FADE_IN_STEPS));
+
+    rise = ease ((step - GLOW_DELAY_STEPS) / GLOW_RISE_STEPS);
+    if (rise > 0)
+      {
+        # The bulb first switches on to full strength; the breathing
+        # carries on from there.
+        if (rise >= 1 && status == "normal")
+            global.breath = breath + 1;
+        if (step % DRAW_EVERY == 0)
+            update_glow (rise);
+      }
+  }
+
+Plymouth.SetRefreshFunction (refresh_callback);
+
+#------------------------------- Password and questions ----------------------
+
+fun dialog_setup ()
+  {
+    local.entry;
+
+    entry.image = Image ("entry.png");
+    entry.sprite = Sprite (entry.image);
+    entry.x = Window.GetX () + (Window.GetWidth () - entry.image.GetWidth ()) / 2;
+    entry.y = below_mark + Window.GetHeight () * 0.09;
+    entry.z = 100;
+    entry.sprite.SetPosition (entry.x, entry.y, entry.z);
+
+    global.dialog.entry = entry;
+    global.dialog.bullet_image = Image ("bullet.png");
+    global.dialog.prompt_sprite = Sprite ();
+    global.dialog.text_sprite = Sprite ();
+  }
+
+fun dialog_opacity (opacity)
+  {
+    dialog.entry.sprite.SetOpacity (opacity);
+    dialog.prompt_sprite.SetOpacity (opacity);
+    dialog.text_sprite.SetOpacity (opacity);
+    for (index = 0; dialog.bullet[index]; index++)
+        dialog.bullet[index].sprite.SetOpacity (0);
+  }
+
+fun dialog_prompt (prompt)
+  {
+    if (!prompt)
+        prompt = "";
+    image = Image.Text (prompt, 0.80, 0.82, 0.85, 1, font);
+    dialog.prompt_sprite.SetImage (image);
+    dialog.prompt_sprite.SetPosition (Window.GetX () + (Window.GetWidth () - image.GetWidth ()) / 2,
+                                      dialog.entry.y - image.GetHeight () - 14,
+                                      dialog.entry.z);
+  }
+
+fun display_normal_callback ()
+  {
+    global.status = "normal";
+    if (global.dialog)
+        dialog_opacity (0);
+  }
+
+fun display_password_callback (prompt, bullets)
+  {
+    global.status = "password";
+    if (!global.dialog)
+        dialog_setup ();
+    dialog_opacity (1);
+    dialog.text_sprite.SetOpacity (0);
+    dialog_prompt (prompt);
+
+    # Bullets fill the box from the left. When the box is full the row
+    # stops growing; typing still works.
+    gap = dialog.bullet_image.GetWidth () + 6;
+    room = Math.Int ((dialog.entry.image.GetWidth () - 36) / gap);
+    if (bullets > room)
+        bullets = room;
+    for (index = 0; dialog.bullet[index] || index < bullets; index++)
+      {
+        if (!dialog.bullet[index])
+          {
+            dialog.bullet[index].sprite = Sprite (dialog.bullet_image);
+            dialog.bullet[index].sprite.SetPosition (dialog.entry.x + 18 + index * gap,
+                                                    dialog.entry.y + dialog.entry.image.GetHeight () / 2 - dialog.bullet_image.GetHeight () / 2,
+                                                    dialog.entry.z + 1);
+          }
+        if (index < bullets)
+            dialog.bullet[index].sprite.SetOpacity (1);
+        else
+            dialog.bullet[index].sprite.SetOpacity (0);
+      }
+  }
+
+fun display_question_callback (prompt, entry_text)
+  {
+    global.status = "question";
+    if (!global.dialog)
+        dialog_setup ();
+    dialog_opacity (1);
+    dialog_prompt (prompt);
+
+    if (!entry_text)
+        entry_text = "";
+    image = Image.Text (entry_text, 0.95, 0.95, 0.96, 1, font);
+    dialog.text_sprite.SetImage (image);
+    dialog.text_sprite.SetPosition (dialog.entry.x + 18,
+                                    dialog.entry.y + dialog.entry.image.GetHeight () / 2 - image.GetHeight () / 2,
+                                    dialog.entry.z + 1);
+  }
+
+Plymouth.SetDisplayNormalFunction (display_normal_callback);
+Plymouth.SetDisplayPasswordFunction (display_password_callback);
+Plymouth.SetDisplayQuestionFunction (display_question_callback);
+
+#------------------------------- Messages ------------------------------------
+
+# One line near the bottom, for example "Press Ctrl+C to cancel the disk
+# check". The newest message replaces the one before it.
+message_sprite = Sprite ();
+
+fun display_message_callback (text)
+  {
+    if (!text)
+        text = "";
+    image = Image.Text (text, 0.72, 0.74, 0.78, 1, font);
+    message_sprite.SetImage (image);
+    message_sprite.SetPosition (Window.GetX () + (Window.GetWidth () - image.GetWidth ()) / 2,
+                                Window.GetY () + Window.GetHeight () * 0.88,
+                                200);
+    message_sprite.SetOpacity (1);
+  }
+
+fun hide_message_callback (text)
+  {
+    message_sprite.SetOpacity (0);
+  }
+
+Plymouth.SetDisplayMessageFunction (display_message_callback);
+Plymouth.SetHideMessageFunction (hide_message_callback);
+
+#------------------------------- System updates ------------------------------
+
+# A thin line under the mark, drawn only while a system update reports how
+# far it is. An ordinary start shows no progress bar.
+progress.track_image = Image ("progress-track.png");
+progress.bar_image = Image ("progress-bar.png");
+progress.track = Sprite ();
+progress.bar = Sprite ();
+progress.shown = 0;
+progress.width = -1;
+
+fun system_update_callback (percent)
+  {
+    progress.x = Window.GetX () + (Window.GetWidth () - progress.track_image.GetWidth ()) / 2;
+    progress.y = below_mark + Window.GetHeight () * 0.07;
+    if (!progress.shown)
+      {
+        progress.track.SetImage (progress.track_image);
+        progress.track.SetPosition (progress.x, progress.y, 50);
+        progress.shown = 1;
+      }
+    width = Math.Int (progress.track_image.GetWidth () * percent / 100);
+    if (width < 1)
+        width = 1;
+    if (width != progress.width)
+      {
+        progress.width = width;
+        progress.bar.SetImage (progress.bar_image.Scale (width, progress.bar_image.GetHeight ()));
+        progress.bar.SetPosition (progress.x, progress.y, 51);
+      }
+  }
+
+Plymouth.SetSystemUpdateFunction (system_update_callback);
+
+#------------------------------- Screens come and go -------------------------
+
+fun display_hotplug_callback ()
+  {
+    layout ();
+  }
+
+Plymouth.SetDisplayHotplugFunction (display_hotplug_callback);
+
+#------------------------------- Quit ----------------------------------------
+
+fun quit_callback ()
+  {
+    # Leave a calm, fully drawn picture for the hand-over to the login screen.
+    mark.sprite.SetOpacity (1);
+  }
+
+Plymouth.SetQuitFunction (quit_callback);

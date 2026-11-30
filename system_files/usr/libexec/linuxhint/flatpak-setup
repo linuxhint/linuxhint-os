@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Make Flathub the app source for the App Store. Runs at boot and is safe to
+# run again: it only changes what is not already set up.
+#
+# Flathub itself is preconfigured through /etc/flatpak/remotes.d, which
+# flatpak reads without any network access. This script makes sure it is
+# registered, removes any filter and switches the Fedora remotes off.
+set -uo pipefail
+
+have_remote() {
+    flatpak remotes --system --show-disabled --columns=name 2>/dev/null | grep -qx "$1"
+}
+
+# Adding a remote can fail while the network is still coming up. Try a few
+# times; never fail the boot over it (the timer below runs this again).
+for attempt in 1 2 3 4 5 6; do
+    if have_remote flathub; then
+        break
+    fi
+    flatpak remote-add --system --if-not-exists flathub /usr/share/linuxhint/flathub.flatpakrepo && break
+    echo "Could not add Flathub yet (attempt ${attempt}), trying again shortly."
+    sleep 10
+done
+
+if ! have_remote flathub; then
+    echo "Flathub is not set up yet. Will try again at the next start."
+    exit 1
+fi
+
+# No filter: show everything Flathub offers.
+flatpak remote-modify --system --no-filter --enable flathub || exit 1
+
+# One app source keeps the App Store free of duplicate entries. The Fedora
+# remotes stay configured but switched off; turn them back on with
+# `flatpak remote-modify --enable fedora`.
+for remote in fedora fedora-testing; do
+    if have_remote "${remote}"; then
+        flatpak remote-modify --system --disable "${remote}" || true
+    fi
+done

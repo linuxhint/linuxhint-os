@@ -1,0 +1,4 @@
+# Show the boot splash (rhgb) and keep kernel messages off the screen
+# (quiet). The splash is the "linuxhint" Plymouth theme. See "Boot splash"
+# in docs/BRANDING.md.
+kargs = ["rhgb", "quiet"]

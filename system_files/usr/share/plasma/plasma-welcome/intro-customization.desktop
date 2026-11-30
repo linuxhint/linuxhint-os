@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Read by Plasma's Welcome app. Type is required for a desktop file and is
+# otherwise ignored.
+Type=Application
+
+# First paragraph on the Welcome page.
+Name=Welcome to LinuxHint OS, and thank you for giving it a try! It updates itself safely in the background, can always go back to the version that worked, and gets its apps from the App Store.
+
+# Picture on the Welcome page, its caption, and where a click on it leads.
+Icon=linuxhint-logo
+Comment=Made by LinuxHint to be familiar from the first day.
+URL=https://linuxhint.com

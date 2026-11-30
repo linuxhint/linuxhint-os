@@ -1,0 +1,42 @@
+/* LinuxHint OS look for the installer. */
+
+@import "anaconda-branding.css";
+@import "anaconda-branding-compat.css";
+
+#badge {
+    inline-size: 225px;
+    block-size: 80px;
+    background-image: url("logo.png");
+    background-size: contain;
+    background-repeat: no-repeat;
+}
+
+.anaconda {
+    /* Title bar: the dark of our boot screen, so the logo stands out. */
+    --brand-default-light: #232830;
+    --brand-default: #14171C;
+    --brand-default-dark: #0B0D10;
+    /* Buttons, links and step numbers: LinuxHint orange. */
+    --pf-t--global--color--brand--default: #D85F00;
+    --pf-t--global--color--brand--hover: #B84F00;
+    --pf-t--global--color--brand--clicked: #B84F00;
+    --pf-t--global--text--color--link--default: #C25500;
+    --pf-t--global--text--color--link--hover: #9E4500;
+    .logo {
+        background-image: url("logo.png") !important;
+        background-size: contain !important;
+        background-position: center !important;
+        background-repeat: no-repeat !important;
+        /* The installer greys logos out by default; ours keeps its colours. */
+        filter: unset !important;
+        width: 3.9rem !important;
+        min-width: 3.9rem;
+        height: 2.9rem !important;
+        flex-shrink: 0;
+    }
+
+    /* The end screen asks for feedback on Fedora's forum; that is not ours. */
+    .feedback-section {
+        display: none !important;
+    }
+}

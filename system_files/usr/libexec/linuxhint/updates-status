@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+# Print which versions of LinuxHint OS are on this computer, as JSON.
+#
+# bootc only answers the administrator, so the Updates app and the "update
+# is ready" message run this through pkexec. The polkit action
+# org.linuxhint.updates.status lets anyone sitting at the computer do that
+# without a password, because this only reads. It takes no arguments and
+# changes nothing.
+set -euo pipefail
+
+exec bootc status --format=json

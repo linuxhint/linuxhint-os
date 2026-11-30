@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "LinuxHint"
+            }
+        ],
+        "Category": "",
+        "Description": "Light look with the taskbar at the bottom",
+        "Id": "org.linuxhint.desktop",
+        "License": "GPL-2.0-or-later",
+        "Name": "LinuxHint",
+        "Website": "https://linuxhint.com"
+    }
+}

@@ -1,0 +1,68 @@
+#!/usr/bin/bash
+# Install Flathub apps for everyone who uses this computer, one at a time.
+#
+#   apps-install-run APP_ID...
+#
+# Prints one line per step so the caller can show progress:
+#   BEGIN <id>    the download of this app has started
+#   DONE <id>     the app is installed
+#   FAILED <id>   the app could not be installed
+#
+# Administrators run this directly: Flatpak lets them install apps without
+# a password. Everyone else runs it through pkexec (polkit action
+# org.linuxhint.apps.install), so they are asked for an administrator
+# password once instead of once per app.
+#
+# Only apps named in /usr/share/linuxhint/apps/*.list are accepted.
+#
+# Exit codes: 0 everything installed, 1 at least one app failed,
+# 2 nothing acceptable to install.
+set -euo pipefail
+
+# The tests point this at a folder of their own. pkexec starts its helpers
+# with a clean environment, so a privileged run always uses the real lists.
+APPS_DIR="${LINUXHINT_APPS_DIR:-/usr/share/linuxhint/apps}"
+
+# Each app gets this long before it is given up on (seconds).
+TIME_LIMIT=3600
+
+allowed() {
+    local id="$1" file
+    [[ "${id}" =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$ ]] || return 1
+    for file in "${APPS_DIR}"/*.list; do
+        [[ -r "${file}" ]] || continue
+        if grep -Eq "^[[:space:]]*${id//./\\.}[[:space:]]*\|" "${file}"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+if (($# == 0)); then
+    echo "Usage: ${0##*/} APP_ID..." >&2
+    exit 2
+fi
+
+accepted=()
+for id in "$@"; do
+    if allowed "${id}"; then
+        accepted+=("${id}")
+    else
+        echo "Skipping ${id}: it is not in the LinuxHint OS app lists." >&2
+    fi
+done
+if ((${#accepted[@]} == 0)); then
+    exit 2
+fi
+
+failed=0
+for id in "${accepted[@]}"; do
+    echo "BEGIN ${id}"
+    if timeout "${TIME_LIMIT}" flatpak install --system --noninteractive -y flathub "${id}" >&2; then
+        echo "DONE ${id}"
+    else
+        echo "FAILED ${id}"
+        failed=1
+    fi
+done
+exit "${failed}"

@@ -1,0 +1,70 @@
+#!/usr/bin/bash
+# Print one line of JSON with the facts the Welcome pages need: the kind of
+# computer, whether the person is an administrator, the layout in use and
+# what each profile would add. Changes nothing.
+set -euo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+APPS_DIR="${LINUXHINT_APPS_DIR:-/usr/share/linuxhint/apps}"
+ARCH="${LINUXHINT_ARCH:-$(uname -m)}"
+DESKTOP_DIRS="${LINUXHINT_DESKTOP_DIRS:-/usr/share/applications /var/lib/flatpak/exports/share/applications}"
+
+admin=0
+[[ " $(id -nG 2>/dev/null) " == *" wheel "* ]] && admin=1
+
+layout="windows" colours="light"
+if current="$("${LIBEXEC}/welcome-layout" current 2>/dev/null)"; then
+    IFS=$'\t' read -r layout colours <<<"${current}"
+fi
+
+# The name of the app that does the job of Task Manager, as it appears in
+# the start menu.
+monitor=""
+shortcut=""
+office=0
+bottles=0
+for dir in ${DESKTOP_DIRS}; do
+    file="${dir}/org.kde.plasma-systemmonitor.desktop"
+    if [[ -z "${monitor}" && -r "${file}" ]]; then
+        monitor="$(sed -n 's/^Name=//p' "${file}" | head -n 1)"
+        # Its keyboard shortcuts, for example "Meta+Esc,Ctrl+Shift+Esc".
+        # The one people know from Windows wins, otherwise the first.
+        keys="$(sed -n 's/^X-KDE-Shortcuts=//p' "${file}" | head -n 1)"
+        if [[ ",${keys}," == *",Ctrl+Shift+Esc,"* ]]; then
+            shortcut="Ctrl+Shift+Esc"
+        else
+            shortcut="${keys%%,*}"
+        fi
+    fi
+    compgen -G "${dir}/*[Ll]ibre[Oo]ffice*.desktop" >/dev/null && office=1
+    compgen -G "${dir}/com.usebottles.bottles*.desktop" >/dev/null && bottles=1
+done
+
+profiles=()
+for file in "${APPS_DIR}"/*.list; do
+    [[ -r "${file}" ]] || continue
+    profile="${file##*/}"
+    profile="${profile%.list}"
+    names="$("${LIBEXEC}/apps-install-profile" --list "${profile}" 2>/dev/null | cut -f2 | paste -sd '|' -)" || names=""
+    profiles+=("${profile}=${names}")
+done
+
+exec python3 -c '
+import json, sys
+arch, admin, layout, colours, monitor, shortcut, office, bottles = sys.argv[1:9]
+profiles = {}
+for item in sys.argv[9:]:
+    name, _, apps = item.partition("=")
+    profiles[name] = [a for a in apps.split("|") if a]
+print(json.dumps({
+    "arch": arch,
+    "admin": admin == "1",
+    "layout": layout if layout in ("windows", "mac") else "other",
+    "colours": colours if colours in ("light", "dark") else "other",
+    "monitor": monitor or "System Monitor",
+    "monitor_shortcut": shortcut,
+    "office_installed": office == "1",
+    "bottles_installed": bottles == "1",
+    "profiles": profiles,
+}))
+' "${ARCH}" "${admin}" "${layout}" "${colours}" "${monitor}" "${shortcut}" "${office}" "${bottles}" "${profiles[@]}"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Skip the first-boot wizard when an account already exists
+ConditionPathExists=!/etc/plasma-setup-done
+After=local-fs.target systemd-sysusers.service
+Before=plasma-setup.service display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/linuxhint/first-boot-skip-wizard
+
+[Install]
+WantedBy=multi-user.target

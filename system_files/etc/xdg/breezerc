@@ -1,0 +1,13 @@
+# Window and widget look: no hard outline around windows, a deep soft
+# shadow, the title in the middle, slightly see-through menus.
+[Common]
+OutlineIntensity=OutlineOff
+ShadowSize=ShadowVeryLarge
+ShadowStrength=110
+
+[Windeco]
+TitleAlignment=AlignCenterFullWidth
+ButtonSize=ButtonDefault
+
+[Style]
+MenuOpacity=92

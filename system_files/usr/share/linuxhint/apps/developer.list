@@ -1,0 +1,7 @@
+# Apps added when someone ticks "Developer" in Welcome.
+# Format: Flathub app ID | Name shown to people | Computer types (optional)
+# See everyday.list for the details.
+#
+# This list is empty on purpose. The Developer choice opens a window that
+# runs "lh dev", which sets up Homebrew, Podman and the command-line tools.
+# Add Flathub apps here if developers should also get graphical tools.

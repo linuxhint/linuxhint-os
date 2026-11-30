@@ -1,0 +1,35 @@
+#!/usr/bin/bash
+# Check for a new version of LinuxHint OS and download it. It is used after
+# the next restart; nothing changes for the running system.
+#
+# Run through pkexec by the Updates app (polkit action
+# org.linuxhint.updates.download, administrator password needed).
+# Takes no arguments.
+set -euo pipefail
+
+SERVICE="bootc-fetch-apply-updates.service"
+
+service_busy() {
+    local state
+    state="$(systemctl show "${SERVICE}" -p ActiveState --value 2>/dev/null)" || state=""
+    [[ "${state}" == "activating" || "${state}" == "active" || "${state}" == "reloading" ]]
+}
+
+# The automatic background check may be downloading right now. Two
+# downloads at once would only get in each other's way, so wait for it.
+if service_busy; then
+    echo "An update is already being downloaded in the background. Waiting for it to finish."
+    waited=0
+    while service_busy; do
+        if ((waited >= 2700)); then
+            echo "The download is still running. It will finish by itself." >&2
+            exit 1
+        fi
+        sleep "${LINUXHINT_POLL_SECONDS:-5}"
+        waited=$((waited + 5))
+    done
+    echo "The background download has finished."
+    exit 0
+fi
+
+exec lh update

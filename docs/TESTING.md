@@ -68,10 +68,58 @@ sudo systemctl reboot
 
 Expected: the VM restarts by itself three more times, then stays up. Log in and run `sudo bootc status`. "Booted" is the original image and `localhost/lh-broken` is listed under "rollback". The copy needs about 10 GB free inside the VM.
 
-## 5. The "non-Linux friend" test (Phase 4)
+## 5. Desktop checklist (Phase 4)
 
-To be written with the welcome flow: connect to Wi-Fi, install Spotify or VS Code, open a PDF, take a screenshot, copy a file from a USB drive, change the wallpaper, update the system. Anything they get stuck on is a bug.
+- [ ] Start-up shows the LinuxHint logo with the glowing bulb, not text
+- [ ] First boot offers to create your account
+- [ ] Welcome opens once: greeting, Choose your layout, What will you use this computer for, Coming from Windows, Updates and safety
+- [ ] Choosing "Mac-style" moves the bar to the top and shows a dock; "Windows-style" puts it back
+- [ ] Start menu opens with the Windows key; Files, App Store, Settings and Terminal are named in plain words
+- [ ] App Store installs an app (try Spotify)
+- [ ] A PDF opens in Document Viewer, a photo in Image Viewer, a .docx in LibreOffice
+- [ ] Print Screen takes a screenshot; Windows+E opens Files; Ctrl+Shift+Esc opens Task Manager
+- [ ] Updates app shows the version and "Your computer is up to date"
+- [ ] In Terminal: `lh status`, `lh doctor`, `lh install vlc`, `lh box ubuntu`
+- [ ] A printer is found in Settings > Printers (real hardware)
 
-## 6. x86_64 ISO to USB for the AMD PC (Phase 5)
+## 6. The "non-Linux friend" test
 
-To be written when the ISO workflow is tested.
+Sit someone who has never used Linux in front of it. Say only what is in quotes. Do not help. Write down every place they hesitate for more than a few seconds: each one is a bug to report.
+
+1. "Connect to the Wi-Fi."
+2. "Install Spotify." (or VS Code)
+3. "Open this PDF." (put one on a USB stick first)
+4. "Take a screenshot and find the picture."
+5. "Copy a file from the USB stick to Documents."
+6. "Change the wallpaper."
+7. "Check that the computer is up to date."
+8. "Make the desktop look like a Mac." (they should find Welcome or Settings)
+
+## 7. Install from the live ISO on a PC (x86_64)
+
+The live ISO starts the LinuxHint OS desktop from the USB stick without touching the PC, and opens "Install LinuxHint OS". Installing needs no internet.
+
+1. Get the ISO: on GitHub open the repo, Actions, "Build live ISO", Run workflow with tag `stable` (or a `dev-...` tag) and arch `amd64`. Download the artifact when it finishes (about 4.5 GB) and unzip it.
+2. Write it to a USB stick of 8 GB or more. On the Mac: `diskutil list` to find the stick (for example `/dev/disk4`), then
+   ```sh
+   diskutil unmountDisk /dev/disk4
+   sudo dd if=linuxhint-os-live-stable-x86_64.iso of=/dev/rdisk4 bs=4m status=progress
+   ```
+   Triple-check the disk number: `dd` erases whatever it points at. balenaEtcher does the same with a window if you prefer.
+3. Boot the PC from the stick (usually F12, F10 or Esc at power-on). The PC must start in UEFI mode; very old BIOS-only PCs cannot start this ISO yet.
+4. The installer opens by itself: language, disk ("Use entire disk"), optional encryption, review, "Erase data and install". About 10 to 20 minutes.
+5. Press Reboot and remove the stick. The PC starts with "Welcome to LinuxHint OS": create your account there.
+6. Afterwards `sudo bootc status` should show the tag the ISO was built from, and `lh doctor` should be all PASS.
+
+The installer erases the disk you choose. Use a spare PC or a spare disk.
+
+## 8. The live ISO in UTM (Apple Silicon)
+
+1. In UTM: **+**, **Virtualize**, **Linux**. Leave "Use Apple Virtualization" unticked. Under **Boot ISO Image** pick the `aarch64` live ISO.
+2. Memory **6144 MB** if the Mac can spare it (4096 MB is the minimum: the live system runs from memory), 4 CPU cores, a 40 GB disk.
+3. In the VM's settings choose display **virtio-gpu-pci** and keep **UEFI Boot** ticked.
+4. Start it, pick "Try or Install LinuxHint OS", and follow steps 4 and 5 above. Before the restart, clear the ISO from the VM's CD drive so it starts from the disk.
+
+## 9. The classic installer ISO
+
+"Build disk image" with type `anaconda-iso` still builds the older, plainer installer (no live desktop, smaller memory needs). It carries the LinuxHint OS logo and name too. Use it only where the live ISO does not start.

@@ -1,0 +1,73 @@
+#!/usr/bin/bash
+# The things the Updates app and the "update is ready" message can do.
+#
+#   updates-action check     look for a new version and download it
+#   updates-action restore   go back to the previous version at the next restart
+#   updates-action restart   ask "Restart now?" the normal way, then restart
+#   updates-action open      open the Updates app
+#
+# check and restore ask for an administrator password (polkit). Their
+# output is the plain-language report from lh.
+#
+# Exit codes: 0 done, 1 failed, 2 wrong usage, 10 the password window was
+# closed, 11 not allowed (wrong password or not an administrator),
+# 12 took too long.
+set -euo pipefail
+
+LIBEXEC="${LINUXHINT_LIBEXEC:-/usr/libexec/linuxhint}"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# as_admin SECONDS HELPER
+as_admin() {
+    local limit="$1" helper="$2" code=0
+    if ! have pkexec; then
+        echo "The administrator password window is not available on this computer." >&2
+        return 1
+    fi
+    timeout "${limit}" pkexec "${LIBEXEC}/${helper}" || code=$?
+    case "${code}" in
+        0) return 0 ;;
+        126) return 10 ;;
+        127) return 11 ;;
+        124 | 137) return 12 ;;
+        *) return 1 ;;
+    esac
+}
+
+restart() {
+    # Plasma's own "Restart" question, with its countdown and its warning
+    # about unsaved work.
+    if have busctl && timeout 10 busctl --user call org.kde.LogoutPrompt /LogoutPrompt \
+        org.kde.LogoutPrompt promptReboot >/dev/null 2>&1; then
+        return 0
+    fi
+    if have kdialog; then
+        if ! kdialog --title "Restart" --icon system-reboot --desktopfile org.linuxhint.updates \
+            --warningcontinuecancel "Restart the computer now?
+
+Save your work first. Open programs will be closed." \
+            --continue-label "Restart now" --cancel-label "Not now"; then
+            return 0
+        fi
+    fi
+    systemctl reboot
+}
+
+open_app() {
+    if have systemd-run && systemd-run --user --collect --quiet -- "${LIBEXEC}/updates-app" >/dev/null 2>&1; then
+        return 0
+    fi
+    setsid -f "${LIBEXEC}/updates-app" </dev/null >/dev/null 2>&1
+}
+
+case "${1:-}" in
+    check) as_admin 3600 updates-download ;;
+    restore) as_admin 300 updates-restore ;;
+    restart) restart ;;
+    open) open_app ;;
+    *)
+        echo "Usage: ${0##*/} check|restore|restart|open" >&2
+        exit 2
+        ;;
+esac

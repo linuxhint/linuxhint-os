@@ -21,7 +21,15 @@ LH_BREW_PREFIX="${LH_BREW_PREFIX:-/home/linuxbrew/.linuxbrew}"
 LH_BREW_INSTALLER_URL="${LH_BREW_INSTALLER_URL:-https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh}"
 LH_POWER_SUPPLY_DIR="${LH_POWER_SUPPLY_DIR:-/sys/class/power_supply}"
 LH_NET_URL="${LH_NET_URL:-https://flathub.org}"
-LH_DISK_PATHS="${LH_DISK_PATHS:-/ /var/home}"
+# On an image-based system "/" is a read-only image that always looks full.
+# The real disk is mounted at /sysroot.
+if [[ -z "${LH_DISK_PATHS:-}" ]]; then
+    if [[ -e /run/ostree-booted && -d /sysroot ]]; then
+        LH_DISK_PATHS="/sysroot /var/home"
+    else
+        LH_DISK_PATHS="/ /var/home"
+    fi
+fi
 LH_ARCH="${LH_ARCH:-$(uname -m)}"
 LH_EUID="${LH_EUID:-${EUID}}"
 LH_ISSUES_URL="https://github.com/linuxhint/linuxhint-os/issues"
@@ -365,6 +373,7 @@ cmd_status() {
     if [[ -z "${version}" || "${version}" == "dev" ]]; then
         version="${BS[booted_version]:-${version}}"
     fi
+    version="${version:-${OS[VERSION_ID]:-}}"
     local image="${BS[booted_image]:-${BS[spec_image]:-}}"
 
     if [[ "${OPT_JSON}" == 1 ]]; then
@@ -514,8 +523,11 @@ cmd_rollback() {
         die "Could not switch to the previous version. Nothing was changed." \
             "Run lh status to check, then try again. If it keeps failing, report it at ${LH_ISSUES_URL}"
     fi
+    # A background update check before the restart would download and queue
+    # the newest version again, undoing this. Stopping the timer lasts only
+    # until the restart.
+    systemctl stop bootc-fetch-apply-updates.timer >/dev/null 2>&1 || true
     good "Done. Restart your computer to use version ${previous}."
-    say "If you change your mind before restarting, run lh restore again."
 }
 
 # ---------------------------------------------------------------------------
@@ -817,9 +829,9 @@ cmd_remove() {
 DEV_FAILED=()
 
 step_line() {
-    # step_line STATE TEXT   (STATE: done | todo | work | fail)
+    # step_line STATE TEXT   (STATE: ok | todo | work | fail)
     case "$1" in
-        done) printf '  %s[x]%s %s\n' "${C_GREEN}" "${C_RESET}" "$2" ;;
+        ok) printf '  %s[x]%s %s\n' "${C_GREEN}" "${C_RESET}" "$2" ;;
         todo) printf '  [ ] %s\n' "$2" ;;
         work) printf '  %s[>]%s %s\n' "${C_BLUE}" "${C_RESET}" "$2" ;;
         fail) printf '  %s[!]%s %s\n' "${C_RED}" "${C_RESET}" "$2" ;;
@@ -853,7 +865,7 @@ formula_installed() {
 
 dev_step_homebrew() {
     if brew_bin >/dev/null; then
-        step_line done "Homebrew (command-line tools) is set up"
+        step_line ok "Homebrew (command-line tools) is set up"
         return 0
     fi
     if [[ "${OPT_LIST}" == 1 ]]; then
@@ -895,14 +907,14 @@ dev_step_homebrew() {
         DEV_FAILED+=("Homebrew (not found after install)")
         return 1
     fi
-    step_line done "Homebrew is set up. Open a new terminal to use the brew command."
+    step_line ok "Homebrew is set up. Open a new terminal to use the brew command."
 }
 
 dev_step_podman() {
     local env_file
     env_file="$(docker_env_file)"
     if podman_socket_ready; then
-        step_line done "Podman socket is on (Docker tools can use Podman)"
+        step_line ok "Podman socket is on (Docker tools can use Podman)"
         return 0
     fi
     if [[ "${OPT_LIST}" == 1 ]]; then
@@ -917,7 +929,7 @@ dev_step_podman() {
     fi
     mkdir -p "${LH_ENV_DIR}"
     printf '# Written by lh dev: lets Docker tools talk to Podman.\n%s\n' "${DOCKER_ENV_LINE}" >"${env_file}"
-    step_line done "Podman socket is on. DOCKER_HOST is set for your next login."
+    step_line ok "Podman socket is on. DOCKER_HOST is set for your next login."
     say "      To use it in this terminal now, run:"
     say "      export DOCKER_HOST=$(docker_host_value)"
 }
@@ -938,7 +950,7 @@ dev_step_tools() {
         formula_installed "${brew}" "${formula}" || missing+=("${formula}")
     done
     if ((${#missing[@]} == 0)); then
-        step_line done "Developer tools are installed: ${LH_DEV_FORMULAE[*]}"
+        step_line ok "Developer tools are installed: ${LH_DEV_FORMULAE[*]}"
         return 0
     fi
     if [[ "${OPT_LIST}" == 1 ]]; then
@@ -948,12 +960,12 @@ dev_step_tools() {
     step_line work "Installing developer tools: ${missing[*]}"
     for formula in "${missing[@]}"; do
         if "${brew}" install "${formula}"; then
-            step_line done "${formula}"
+            step_line ok "${formula}"
             continue
         fi
         fallback="${LH_FORMULA_FALLBACK[${formula}]:-}"
         if [[ -n "${fallback}" ]] && "${brew}" install "${fallback}"; then
-            step_line done "${formula} (from ${fallback%/*})"
+            step_line ok "${formula} (from ${fallback%/*})"
             continue
         fi
         step_line fail "${formula} could not be installed"
@@ -1116,7 +1128,7 @@ check_disk() {
         [[ -z "${seen[${dev}]:-}" ]] || continue
         seen["${dev}"]=1
         free=$((avail * 100 / size))
-        if [[ "${path}" == "/" ]]; then
+        if [[ "${path}" == "/" || "${path}" == "/sysroot" ]]; then
             label="system drive"
         else
             label="drive with your files (${path})"
@@ -1338,9 +1350,11 @@ cmd_doctor() {
     title "Checking your computer"
     check_disk
     check_network
-    check_updates
-    check_health
-    check_failed_units
+    if have systemctl; then
+        check_updates
+        check_health
+        check_failed_units
+    fi
     check_flathub
     check_signatures
     check_battery

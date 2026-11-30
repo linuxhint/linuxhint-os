@@ -64,6 +64,21 @@ runs:
       shell: bash
       run: |
         mkdir -p output
+        # The installer ISO needs the installer's own packages (Anaconda,
+        # kernel, firmware). The builder looks for package repositories by
+        # the image's os-release ID and has none for "linuxhint", so point it
+        # at Fedora's repositories for the same release and architecture.
+        # Runners are native, so uname -m matches the image.
+        repo_args=()
+        if [ "${{ inputs.type }}" = "anaconda-iso" ]; then
+          arch="$(uname -m)"
+          version_id="$(sudo podman run --rm --entrypoint /usr/bin/sh "${{ inputs.image }}" \
+            -c '. /usr/lib/os-release && echo "${VERSION_ID}"')"
+          mirror=https://dl.fedoraproject.org/pub/fedora/linux
+          repo_args+=(--force-repo "${mirror}/releases/${version_id}/Everything/${arch}/os/")
+          repo_args+=(--force-repo "${mirror}/updates/${version_id}/Everything/${arch}/")
+          echo "Installer repositories: ${repo_args[*]}"
+        fi
         # The builder prints its full manifest, including the test user's
         # password hash. Keep that out of the public CI log.
         sudo podman run --rm --privileged --pull=newer \
@@ -75,6 +90,7 @@ runs:
           --type "${{ inputs.type }}" \
           --rootfs btrfs \
           --use-librepo=True \
+          "${repo_args[@]}" \
           "${{ inputs.image }}" 2>&1 \
           | sed -E 's/("password": *")[^"]+/\1[hidden]/'
         sudo chown -R "$(id -u):$(id -g)" output

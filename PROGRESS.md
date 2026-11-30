@@ -4,50 +4,58 @@ Last updated: 2026-11-29
 
 ## Where we are
 
-- **Phase 1 (skeleton that boots): waiting for your UTM test.** PR #1.
-- **Phase 2 (CI boot test): done.** PR #2, stacked on #1.
-- **Phase 3 (unbreakable): done except signature checking.** PR #3, stacked on #2. Background updates, boot health checks and automatic rollback are in the image, and CI proves the rollback: it installs a deliberately broken update in a VM, the VM fails its health check three times, then returns to the working version by itself. Signature checking on the installed system is not built, because it needs the signing secret (see "What you need to do").
-- **Direction change (2026-11-29):** the target user is now small organisations and people leaving Windows, not DevOps learners. Phase 4 will be planned for that. See `docs/DECISIONS.md`.
+| Phase | State | Pull request |
+|---|---|---|
+| 1. Skeleton that boots | Done. Boots in CI on x86_64. Not yet booted on aarch64 (your UTM test). | #1 |
+| 2. CI boot test, retention | Done | #2 |
+| 3. Unbreakable: background updates, health checks, automatic rollback, signed images only | Done and proven in CI on every build | #3 |
+| 4. The LinuxHint desktop: layouts, welcome, Updates app, `lh`, drivers, branding | Done in CI. Needs your eyes on a real screen. | #4 |
+| 5. Installer ISOs and release v0.1 | Live ISO with the modern installer builds for both architectures. CI installs from it on x86_64 and starts the installed system. Release not cut. | part of #4 |
 
-## Done
+The pull requests are stacked: merge #1, then #2, #3, #4 in that order. #3 shows a red check from a test-script timeout that is fixed in #4; the image itself was fine.
 
-- Phase 0: tools installed with Homebrew (podman, just, skopeo, cosign, shellcheck). `gh` was already logged in as `linuxhint`.
-- Public repo created: https://github.com/linuxhint/linuxhint-os
-- Base image chosen: `quay.io/fedora/fedora-kinoite:45` (Universal Blue has no aarch64 builds). Details in `docs/DECISIONS.md`.
-- Build plan changed to CI-first because this Mac has 8 GB RAM and 16 GB free disk.
-- Containerfile with LinuxHint OS branding in `os-release`, plus `bootc container lint`.
-- CI: native builds for x86_64 and aarch64, multi-arch tag on GHCR, cosign signing, on-demand aarch64 qcow2.
-- cosign keypair generated (`cosign.key` gitignored, `cosign.pub` committed).
-- Boot test gate: amd64 qcow2 booted in QEMU/KVM, checks run over the serial console (`tests/smoke.py`). Publishing waits for it.
-- Registry clean-up job (`ci/prune.py`, weekly): keeps `stable` images for 90 days as rollback targets, removes leftovers. Dry run tested.
-- Background updates: new images are downloaded and staged by a timer, and only take effect when the user restarts. The computer never restarts by itself.
-- Health checks (greenboot): after an update the login screen must come up. Three failed boots and the system goes back to the previous version.
-- Forced-failure rollback test runs in CI on every build (`tests/smoke.py --rollback`).
-- Test user password generated into gitignored `config.local.toml` and stored as the `TEST_USER_PASSWORD` secret.
+## What CI proves on every build (x86_64, in a real VM)
+
+- Boots to the login screen, desktop session starts
+- 20+ system checks: branding, read-only system, Flathub, printing, drivers, health check, update timer, signature enforcement, `lh`
+- Desktop tour with screenshots: welcome pages, start menu, Updates app, Files, App Store, switch to the dock layout and dark colours and back
+- Forced-failure test: a deliberately broken update is installed, fails three boots, and the system returns to the working version by itself
+- The image is signed, the signature is checked the same way an installed system checks it, and a wrong key is refused, before any public tag moves
+
+When a live ISO is built (x86_64): CI starts it, clicks through the installer, installs to an empty disk, shuts down, and starts the installed disk, which reaches "Welcome to LinuxHint OS". Screenshots of every step are kept with the build.
+
+## What nobody has tested yet
+
+- Booting on aarch64 (Apple Silicon in UTM) and on real hardware
+- The live ISO on aarch64 (built, never started) and on real hardware
+- Creating the account in the first-start wizard after an install, and everything after it
+- A real printer or scanner
+- Windows programs through Bottles (x86_64 only)
+- Suspend and resume, Wi-Fi, Bluetooth, multiple monitors
+- Updating an installed system from one published version to the next over the network (the rollback test uses a locally built update)
 
 ## What you need to do
 
-1. ~~Add the signing key secret~~ Done 2026-11-29.
-2. **Back up `cosign.key`** somewhere safe (password manager). If it is lost, already-installed systems cannot verify new images.
-3. **Free some disk space** if you can. 16 GB free is just enough to download and import the test disk; 30 GB would be comfortable.
-4. **Test milestone 1:** run `just ci-download`, then follow `docs/TESTING.md` sections 2 and 3. The CI artifact expires 7 days after it was built (rebuild with a commit message containing `[qcow2]`, or `just ci-qcow2` once the PR is merged).
-5. If it boots, merge the PR. Merging will fail the `stable` publish until step 1 is done.
+1. **Test in UTM** (aarch64): `just ci-download`, then `docs/TESTING.md` sections 2 to 4. This is the first boot on your Mac's architecture.
+2. **Test the live ISO**: in UTM (`docs/TESTING.md` section 8) and on the AMD PC when convenient (section 7).
+3. **Decide about H.264 video.** The image does not include the H.264 codec because shipping it ourselves has licensing implications. Today: install VLC from the App Store (the "Everyday" choice in Welcome does it). See `docs/DECISIONS.md`.
+4. **Back up `cosign.key`** somewhere safe. If it is lost, installed systems cannot verify new images.
+5. **Merge the pull requests** in order when you are happy. `stable` images are published from `main`.
+6. Free disk space on the Mac if you can: about 13 GB is left.
 
 ## Known issues
 
-- **Installer ISO does not build yet.** The ISO builder looks for package repositories named after the OS ID and finds none for `linuxhint-45` (the qcow2 path falls back to Fedora, the ISO path does not). Planned for Phase 5; qcow2 is unaffected.
-- The VM's hostname shows as `fedora`, not `linuxhint`. Cosmetic, to fix with the branding work in Phase 4.
-- The Phase 1 CI logs (public) contain the salted hash of the test VM password, printed by the disk builder. It is a random 14-character password for a throwaway VM, so not practically crackable, and new runs hide it. Say the word if you want those old logs deleted or the password rotated.
-
-- The Fedora logo name is still referenced in `os-release` until our logo exists (Phase 4).
+- The Updates window shows a question-mark icon and the App Store window title still says "Discover". Cosmetic.
+- The glowing boot splash was tested in an emulator and its files are checked at build time, but CI cannot photograph it (the test VM boots in text mode). First real look is your UTM boot.
+- The live ISO starts on UEFI PCs only. PCs from before about 2012 that only have a classic BIOS need the classic installer ISO or a later fix.
+- The installer shows some technical wording that comes from Fedora ("Deploying image: layers needed"), and its links are blue rather than orange.
+- The Updates window is still a plain dialog; a proper window in the new look is on the roadmap.
+- Three "Fedora" themes are still listed in Settings because a Plasma package requires them.
+- `mcelog.service` fails in virtual machines. Harmless.
+- CI boot-tests x86_64 only; aarch64 is built and linted.
+- Old CI images: the weekly clean-up has only been dry-run.
 
 ## Next
 
-- Phase 3 leftover: make the installed system refuse unsigned images (needs the signing secret first).
-- Phase 4: the familiar desktop for people coming from Windows (layout, default apps, welcome flow, App Store, guided Windows-app installer), plus branding and `lh`.
-
-## Assets needed from you (for Phase 4, not urgent)
-
-- Logo as SVG (square mark, plus a horizontal version with the name if you have one)
-- Wallpapers: 3840x2160 PNG or JPG, one light and one dark
-- Brand colours (hex) if they are fixed
+- Your feedback from a real screen
+- Migration tools for people coming from Windows (files, bookmarks), a hardware survey tool, fleet management: see `docs/ROADMAP.md`
