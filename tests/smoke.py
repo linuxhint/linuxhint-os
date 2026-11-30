@@ -208,7 +208,13 @@ def take_screenshots(vm, directory):
     # PC that has no account yet.
     run(vm, "sudo rm -f /etc/plasma-setup-done; sudo systemctl stop display-manager.service;"
             " sudo systemctl start --no-block plasma-setup.service")
-    shot("12-first-boot-wizard.png", 30)
+    shot("12-first-boot-wizard.png", 45)
+    # What the wizard had to say, and the pictures it looks for.
+    _, text = run(vm, "ls -lZ /usr/share/wallpapers/Next/contents/images /usr/share/wallpapers/Next/contents/images_dark 2>&1 | head -n 12;"
+                      " file /usr/share/wallpapers/Next/contents/images/5120x2880.png;"
+                      " sudo journalctl -b --no-pager -o cat _COMM=plasma-setup 2>/dev/null | tail -n 25;"
+                      " systemctl status plasma-setup.service --no-pager 2>&1 | head -n 12; true")
+    print("First-boot wizard diagnostics:\n" + text, flush=True)
     run(vm, "sudo touch /etc/plasma-setup-done; sudo systemctl stop --no-block plasma-setup.service; true", timeout=120)
 
 
