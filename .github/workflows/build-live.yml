@@ -64,6 +64,8 @@ jobs:
           auth="${RUNNER_TEMP}/registry-auth.json"
           echo "${TOKEN}" | sudo podman login --authfile "${auth}" ghcr.io -u "${{ github.actor }}" --password-stdin
           sudo podman pull --authfile "${auth}" "${IMAGE}:${TAG}"
+          # A PC installed from this ISO follows the same tag for updates:
+          # an ISO built from "stable" follows stable, a test ISO its test tag.
           # The build pulls the image once more, into the live system's own
           # storage, where the installer reads it from. Pass the login along.
           sudo podman build \
@@ -71,6 +73,7 @@ jobs:
             --security-opt label=disable \
             -v "${auth}:/run/containers/0/auth.json:ro" \
             --build-arg "PAYLOAD=${IMAGE}:${TAG}" \
+            --build-arg "FOLLOW=${IMAGE}:${TAG}" \
             --tag localhost/linuxhint-os-live:latest \
             -f live/Containerfile live
           sudo rm -f "${auth}"

@@ -34,4 +34,9 @@
         height: 2.9rem !important;
         flex-shrink: 0;
     }
+
+    /* The end screen asks for feedback on Fedora's forum; that is not ours. */
+    .feedback-section {
+        display: none !important;
+    }
 }
